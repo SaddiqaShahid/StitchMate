@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { tailorAPI } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { AnimatedInput } from '@/components/ui/AnimatedInput';
 import { GlassmorphicCard } from '@/components/ui/GlassmorphicCard';
+import { AnimatedBackground } from '@/components/animations/AnimatedBackground';
 import { 
   Eye, EyeOff, Scissors, Mail, Lock, User, ArrowRight, 
   Sparkles, Store, MapPin, Briefcase, Phone, Check, Clock
@@ -56,14 +57,13 @@ const TailorApplyPage = () => {
   useEffect(() => {
     const checkExistingApplication = async () => {
       if (isAuthenticated && user) {
-        const { data } = await supabase
-          .from('tailor_applications')
-          .select('status')
-          .eq('user_id', user.id)
-          .maybeSingle();
-        
-        if (data) {
-          setApplicationSubmitted(true);
+        try {
+          const status = await tailorAPI.getApplicationStatus();
+          if (status.hasApplication) {
+            setApplicationSubmitted(true);
+          }
+        } catch (error) {
+          console.error('Error checking application status:', error);
         }
       }
     };
@@ -122,96 +122,88 @@ const TailorApplyPage = () => {
     setIsSubmitting(true);
 
     try {
-      // First, create the user account
-      const { error: signupError } = await signup(formData.name, formData.email, formData.password);
-
-      if (signupError) {
-        toast.error(signupError);
-        setIsSubmitting(false);
-        return;
-      }
-
-      // Wait a bit for auth state to update, then get session with retries
-      let session = null;
-      let retries = 0;
-      const maxRetries = 5;
-
-      while (!session && retries < maxRetries) {
+      // Create account first if not already authenticated
+      if (!isAuthenticated) {
+        const { error: signupError } = await signup(formData.name, formData.email, formData.password);
+        if (signupError) {
+          toast.error(signupError);
+          setIsSubmitting(false);
+          return;
+        }
+        // Brief pause so the access_token stored by authAPI.signup is available
         await new Promise(resolve => setTimeout(resolve, 500));
-        const { data: { session: currentSession } } = await supabase.auth.getSession();
-        session = currentSession;
-        retries++;
       }
 
-      if (!session?.user) {
-        toast.error('Account created but session not available. Please sign in to complete your application.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      // Submit tailor application
-      const { error: applicationError } = await supabase
-        .from('tailor_applications')
-        .insert({
-          user_id: session.user.id,
-          shop_name: formData.shopName,
-          shop_address: formData.shopAddress,
-          phone: formData.phone,
-          years_experience: Number(formData.yearsExperience),
-          specializations: formData.specializations ? formData.specializations.split(',').map(s => s.trim()) : [],
-          portfolio_url: formData.portfolioUrl || null,
+      // At this point the token is stored in localStorage regardless of whether
+      // the React state (isAuthenticated/user) has re-rendered — API calls will work.
+      try {
+        await tailorAPI.apply({
+          fullName: formData.name,
+          phoneNumber: formData.phone,
+          location: formData.shopAddress,
+          tailoringExperience: Number(formData.yearsExperience),
+          skills: formData.specializations || undefined,
+          portfolioImages: formData.portfolioUrl ? [formData.portfolioUrl] : undefined,
         });
 
-      if (applicationError) {
-        console.error('Application error:', applicationError);
-        toast.error(`Failed to submit application: ${applicationError.message}`);
-        setIsSubmitting(false);
-        return;
-      }
+        setApplicationSubmitted(true);
+        toast.success('Application submitted! It will be reviewed within 1–2 business days.');
+      } catch (apiError: any) {
+        console.error('Application error:', apiError);
+        let errorMessage = apiError.message || 'Failed to submit application';
 
-      setApplicationSubmitted(true);
-      toast.success('Application submitted successfully!');
-    } catch (err) {
+        if (errorMessage.includes('already have') || errorMessage.includes('already submitted')) {
+          errorMessage = 'You have already submitted an application. Please wait for admin review.';
+        } else if (errorMessage.includes('Network') || errorMessage.includes('fetch')) {
+          errorMessage = 'Network error. Please check your connection and try again.';
+        } else if (errorMessage.includes('Authentication') || errorMessage.includes('Unauthorized')) {
+          errorMessage = 'Authentication failed. Please sign in and try again.';
+        }
+
+        toast.error(errorMessage);
+        setIsSubmitting(false);
+      }
+    } catch (err: any) {
       console.error('Submission error:', err);
-      toast.error('An unexpected error occurred');
+      toast.error(err.message || 'An unexpected error occurred');
       setIsSubmitting(false);
     }
   };
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-muted/30 to-background">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
+      <div className="relative min-h-screen flex items-center justify-center bg-[#8B1538]">
+        <AnimatedBackground />
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#D4A017] relative z-10"></div>
       </div>
     );
   }
 
   if (applicationSubmitted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-muted/30 to-background p-4 relative overflow-hidden">
-        <div className="absolute top-20 left-10 w-32 h-32 bg-primary/10 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-20 right-10 w-40 h-40 bg-secondary/10 rounded-full blur-3xl animate-pulse" />
+      <div className="relative min-h-screen flex items-center justify-center bg-[#8B1538] p-4 overflow-hidden">
+        <AnimatedBackground />
 
         <GlassmorphicCard className="w-full max-w-xl p-8 relative z-10">
           <div className="text-center mb-6">
-            <div className="inline-flex items-center justify-center w-20 h-20 bg-green-500/10 rounded-full mb-4">
-              <Check className="w-10 h-10 text-green-500" />
+            <div className="inline-flex items-center justify-center w-20 h-20 bg-[#D4A017]/10 rounded-full mb-4">
+              <Check className="w-10 h-10 text-[#D4A017]" />
             </div>
-            <h1 className="text-3xl font-bold text-foreground mb-3">Application Submitted Successfully</h1>
-            <p className="text-muted-foreground text-lg mb-2">
+            <h1 className="text-3xl font-bold text-white mb-3">Application Submitted Successfully</h1>
+            <p className="text-white/80 text-lg mb-2">
               Your application has been submitted and is under review by the admin.
             </p>
-            <p className="text-sm text-muted-foreground mb-6">
+            <p className="text-sm text-white/70 mb-6">
               We typically review applications within 1-2 business days.
             </p>
           </div>
 
-          <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-6 mb-6">
+          <div className="bg-[#D4A017]/10 border border-[#D4A017]/20 rounded-lg p-6 mb-6">
             <div className="flex items-start gap-3">
-              <Clock className="w-5 h-5 text-amber-500 mt-0.5 flex-shrink-0" />
+              <Clock className="w-5 h-5 text-[#D4A017] mt-0.5 flex-shrink-0" />
               <div>
-                <h3 className="font-semibold text-foreground mb-1">Demo Access Available</h3>
-                <p className="text-sm text-muted-foreground mb-3">
+                <h3 className="font-semibold text-white mb-1">Demo Access Available</h3>
+                <p className="text-sm text-white/80 mb-3">
                   While your application is being reviewed, you can explore the Tailor Dashboard in demo mode. Full features will be activated once approved by admin.
                 </p>
               </div>
@@ -221,9 +213,9 @@ const TailorApplyPage = () => {
           <div className="space-y-3">
             <Button
               className="w-full h-12 text-base font-semibold"
-              onClick={() => navigate('/tailor')}
+              onClick={() => navigate('/dashboard')}
             >
-              Access Demo Dashboard
+              Go to Dashboard
               <ArrowRight className="w-5 h-5 ml-2" />
             </Button>
 
@@ -236,8 +228,8 @@ const TailorApplyPage = () => {
             </Button>
           </div>
 
-          <div className="mt-6 pt-6 border-t border-border">
-            <p className="text-xs text-center text-muted-foreground">
+          <div className="mt-6 pt-6 border-t border-white/20">
+            <p className="text-xs text-center text-white/70">
               You will receive an email notification once your application has been reviewed.
             </p>
           </div>
@@ -247,28 +239,26 @@ const TailorApplyPage = () => {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-muted/30 to-background p-4 relative overflow-hidden">
-      {/* Decorative elements */}
-      <div className="absolute top-20 left-10 w-32 h-32 bg-primary/10 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute bottom-20 right-10 w-40 h-40 bg-secondary/10 rounded-full blur-3xl animate-pulse" />
+    <div className="relative min-h-screen flex items-center justify-center bg-[#8B1538] p-4 overflow-hidden">
+      <AnimatedBackground />
       
       <GlassmorphicCard className="w-full max-w-lg p-8 relative z-10">
         {/* Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 rounded-2xl mb-4 relative">
-            <Scissors className="w-8 h-8 text-primary" />
-            <Sparkles className="w-4 h-4 text-primary absolute -top-1 -right-1 animate-pulse" />
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-[#D4A017]/10 rounded-2xl mb-4 relative">
+            <Scissors className="w-8 h-8 text-[#D4A017]" />
+            <Sparkles className="w-4 h-4 text-[#D4A017] absolute -top-1 -right-1 animate-pulse" />
           </div>
-          <h1 className="text-2xl font-bold text-foreground">Apply as a Tailor</h1>
-          <p className="text-muted-foreground mt-2">Join our network of skilled tailors</p>
+          <h1 className="text-2xl font-bold text-white">Apply as a Tailor</h1>
+          <p className="text-white/80 mt-2">Join our network of skilled tailors</p>
           
           {/* Progress indicator */}
           <div className="flex items-center justify-center gap-2 mt-4">
-            <div className={`w-2 h-2 rounded-full transition-colors ${step >= 1 ? 'bg-primary' : 'bg-muted'}`} />
-            <div className={`w-8 h-0.5 transition-colors ${step >= 2 ? 'bg-primary' : 'bg-muted'}`} />
-            <div className={`w-2 h-2 rounded-full transition-colors ${step >= 2 ? 'bg-primary' : 'bg-muted'}`} />
+            <div className={`w-2 h-2 rounded-full transition-colors ${step >= 1 ? 'bg-[#D4A017]' : 'bg-white/30'}`} />
+            <div className={`w-8 h-0.5 transition-colors ${step >= 2 ? 'bg-[#D4A017]' : 'bg-white/30'}`} />
+            <div className={`w-2 h-2 rounded-full transition-colors ${step >= 2 ? 'bg-[#D4A017]' : 'bg-white/30'}`} />
           </div>
-          <p className="text-xs text-muted-foreground mt-2">
+          <p className="text-xs text-white/70 mt-2">
             Step {step} of 2: {step === 1 ? 'Account Details' : 'Shop Information'}
           </p>
         </div>
@@ -373,7 +363,7 @@ const TailorApplyPage = () => {
               </div>
 
               <div className="space-y-2">
-                <Label className="text-sm text-muted-foreground">Specializations (comma separated)</Label>
+                <Label className="text-sm text-white/80">Specializations (comma separated)</Label>
                 <Textarea
                   placeholder="e.g., Wedding dresses, Suits, Traditional wear"
                   value={formData.specializations}
@@ -432,13 +422,13 @@ const TailorApplyPage = () => {
 
         {/* Sign in link */}
         <div className="text-center mt-6 space-y-2">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-white/70">
             Already have an account?{' '}
-            <Link to="/auth" className="text-primary hover:text-primary/80 transition-colors">
+            <Link to="/auth" className="text-[#D4A017] hover:text-[#E6B31E] transition-colors">
               Sign In
             </Link>
           </p>
-          <Link to="/" className="text-sm text-muted-foreground hover:text-foreground transition-colors block">
+          <Link to="/" className="text-sm text-white/70 hover:text-white transition-colors block">
             ← Back to Home
           </Link>
         </div>

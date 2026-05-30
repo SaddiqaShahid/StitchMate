@@ -16,10 +16,14 @@ export const GlassmorphicCard = React.forwardRef<HTMLDivElement, GlassmorphicCar
 
       const card = cardRef.current;
 
+      // Use rgba shadows only — tweening hsl(var(--primary) / …) breaks GSAP color parsing (splitColor null).
+      const shadowRest = '0 10px 30px rgba(139, 21, 56, 0.12)';
+      const shadowHover = '0 20px 40px rgba(139, 21, 56, 0.22)';
+
       const handleMouseEnter = () => {
         gsap.to(card, {
           y: -10,
-          boxShadow: '0 20px 40px hsl(var(--primary) / 0.2)',
+          boxShadow: shadowHover,
           duration: 0.3,
           ease: 'power2.out',
         });
@@ -28,7 +32,7 @@ export const GlassmorphicCard = React.forwardRef<HTMLDivElement, GlassmorphicCar
       const handleMouseLeave = () => {
         gsap.to(card, {
           y: 0,
-          boxShadow: '0 10px 30px hsl(var(--primary) / 0.1)',
+          boxShadow: shadowRest,
           duration: 0.3,
           ease: 'power2.out',
         });

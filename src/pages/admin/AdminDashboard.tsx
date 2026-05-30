@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Users, Package, ShoppingBag, TrendingUp, CheckCircle, XCircle, Clock, Mail, Phone, Briefcase, Store, MapPin, Eye, Shield } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
@@ -35,7 +35,7 @@ interface TailorApplication {
 }
 
 const AdminDashboard: React.FC = () => {
-  const { user } = useAuth();
+  const { user, refreshUserData } = useAuth();
   const [applications, setApplications] = useState<TailorApplication[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedApp, setSelectedApp] = useState<TailorApplication | null>(null);
@@ -56,24 +56,34 @@ const AdminDashboard: React.FC = () => {
   const fetchApplications = async () => {
     try {
       setIsLoading(true);
+      console.log('[Admin] Fetching tailor applications...');
+      
       const { data, error } = await supabase
         .from('tailor_applications')
         .select(`
           *,
-          profiles!inner(full_name, user_id)
+          profiles(full_name, user_id)
         `)
         .order('created_at', { ascending: false });
 
       if (error) {
-        console.error('Error fetching applications:', error);
-        toast.error('Failed to load applications');
+        console.error('[Admin] Error fetching applications:', error);
+        toast.error(`Failed to load applications: ${error.message}`);
         return;
       }
 
-      setApplications(data as TailorApplication[]);
-    } catch (err) {
-      console.error('Error:', err);
-      toast.error('An error occurred');
+      console.log('[Admin] Applications loaded:', data?.length || 0);
+      
+      // Transform data to match interface
+      const transformedData = (data || []).map((app: any) => ({
+        ...app,
+        profiles: Array.isArray(app.profiles) ? app.profiles[0] : app.profiles || { full_name: 'Unknown', user_id: app.user_id },
+      }));
+      
+      setApplications(transformedData as TailorApplication[]);
+    } catch (err: any) {
+      console.error('[Admin] Fetch exception:', err);
+      toast.error(`An error occurred: ${err.message || 'Unknown error'}`);
     } finally {
       setIsLoading(false);
     }
@@ -84,22 +94,69 @@ const AdminDashboard: React.FC = () => {
 
     setIsProcessing(true);
     try {
-      const { error } = await supabase.rpc('approve_tailor_application', {
-        application_id: applicationId,
-        admin_id: user.id,
-      });
-
-      if (error) {
-        console.error('Approval error:', error);
-        toast.error('Failed to approve application');
+      console.log('[Admin] Approving application:', applicationId);
+      
+      // Find the application
+      const application = applications.find(app => app.id === applicationId);
+      if (!application) {
+        toast.error('Application not found');
+        setIsProcessing(false);
         return;
       }
 
-      toast.success('Application approved successfully!');
+      // Try RPC function first, fallback to manual update
+      let error = null;
+      try {
+        const { error: rpcError } = await (supabase.rpc as any)('approve_tailor_application', {
+          application_id: applicationId,
+          admin_id: user.id,
+        });
+        error = rpcError;
+      } catch (rpcErr) {
+        console.log('[Admin] RPC function not available, using manual update');
+        // Manual approval: update application status and assign tailor role
+        const { error: updateError } = await supabase
+          .from('tailor_applications')
+          .update({
+            status: 'approved',
+            reviewed_at: new Date().toISOString(),
+          })
+          .eq('id', applicationId);
+
+        if (updateError) {
+          error = updateError;
+        } else {
+          // Assign tailor role
+          const { error: roleError } = await supabase
+            .from('user_roles')
+            .upsert({
+              user_id: application.user_id,
+              role: 'tailor',
+            }, {
+              onConflict: 'user_id,role'
+            });
+
+          if (roleError) {
+            console.error('[Admin] Role assignment error:', roleError);
+            error = roleError;
+          } else {
+            console.log('[Admin] Application approved and tailor role assigned');
+          }
+        }
+      }
+
+      if (error) {
+        console.error('[Admin] Approval error:', error);
+        toast.error(`Failed to approve application: ${error.message}`);
+        setIsProcessing(false);
+        return;
+      }
+
+      toast.success('Application approved successfully! Tailor role assigned.');
       fetchApplications();
-    } catch (err) {
-      console.error('Error:', err);
-      toast.error('An error occurred');
+    } catch (err: any) {
+      console.error('[Admin] Approval exception:', err);
+      toast.error(`An error occurred: ${err.message || 'Unknown error'}`);
     } finally {
       setIsProcessing(false);
     }
@@ -110,15 +167,38 @@ const AdminDashboard: React.FC = () => {
 
     setIsProcessing(true);
     try {
-      const { error } = await supabase.rpc('reject_tailor_application', {
-        application_id: applicationId,
-        admin_id: user.id,
-        notes: rejectNotes || null,
-      });
+      console.log('[Admin] Rejecting application:', applicationId);
+      
+      // Try RPC function first, fallback to manual update
+      let error = null;
+      try {
+        const { error: rpcError } = await (supabase.rpc as any)('reject_tailor_application', {
+          application_id: applicationId,
+          admin_id: user.id,
+          notes: rejectNotes || null,
+        });
+        error = rpcError;
+      } catch (rpcErr) {
+        console.log('[Admin] RPC function not available, using manual update');
+        // Manual rejection: update application status
+        const { error: updateError } = await supabase
+          .from('tailor_applications')
+          .update({
+            status: 'rejected',
+            reviewed_at: new Date().toISOString(),
+          })
+          .eq('id', applicationId);
+
+        error = updateError;
+        if (!error) {
+          console.log('[Admin] Application rejected');
+        }
+      }
 
       if (error) {
-        console.error('Rejection error:', error);
-        toast.error('Failed to reject application');
+        console.error('[Admin] Rejection error:', error);
+        toast.error(`Failed to reject application: ${error.message}`);
+        setIsProcessing(false);
         return;
       }
 
@@ -126,9 +206,9 @@ const AdminDashboard: React.FC = () => {
       setRejectNotes('');
       setSelectedApp(null);
       fetchApplications();
-    } catch (err) {
-      console.error('Error:', err);
-      toast.error('An error occurred');
+    } catch (err: any) {
+      console.error('[Admin] Rejection exception:', err);
+      toast.error(`An error occurred: ${err.message || 'Unknown error'}`);
     } finally {
       setIsProcessing(false);
     }

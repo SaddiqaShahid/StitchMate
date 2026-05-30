@@ -9,6 +9,7 @@ interface ChatMessageProps {
   timestamp: Date;
   isNew?: boolean;
   showSparkle?: boolean;
+  imageUrl?: string;
 }
 
 export const ChatMessage: React.FC<ChatMessageProps> = ({
@@ -17,6 +18,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
   timestamp,
   isNew = false,
   showSparkle = false,
+  imageUrl,
 }) => {
   const isBot = role === 'assistant';
 
@@ -65,6 +67,13 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({
         <p className="text-sm whitespace-pre-wrap leading-relaxed text-foreground">
           {content}
         </p>
+        {imageUrl && (
+          <img
+            src={imageUrl}
+            alt="Uploaded context"
+            className="mt-3 max-h-52 w-full object-cover rounded-xl border border-white/40"
+          />
+        )}
         <p className="text-xs text-muted-foreground mt-2 opacity-70">
           {timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </p>

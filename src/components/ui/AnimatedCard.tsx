@@ -12,11 +12,13 @@ interface AnimatedCardProps extends React.HTMLAttributes<HTMLDivElement> {
 const AnimatedCard = React.forwardRef<HTMLDivElement, AnimatedCardProps>(
   ({ className, variant = 'default', hoverEffect = 'lift', children, ...props }, ref) => {
     const variantClasses = {
-      default: "bg-card",
-      glass: "bg-card/60 backdrop-blur-md border-border/50",
-      elevated: "bg-card shadow-lg",
-      bordered: "bg-card border-2 border-primary/20",
+      default: "bg-white/50",
+      glass: "bg-white/50 backdrop-blur-md border-white/40",
+      elevated: "bg-white/50 shadow-lg",
+      bordered: "bg-white/50 border-2 border-white/40",
     };
+    
+    
 
     const hoverClasses = {
       bounce: "hover-bounce",

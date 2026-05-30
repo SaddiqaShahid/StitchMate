@@ -4,9 +4,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { AnimatedInput } from '@/components/ui/AnimatedInput';
 import { GlassmorphicCard } from '@/components/ui/GlassmorphicCard';
+import { AnimatedBackground } from '@/components/animations/AnimatedBackground';
 import { Eye, EyeOff, Scissors, Mail, Lock, User, ArrowRight, Sparkles, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { useTranslation } from '@/hooks/useTranslation';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 const signUpSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100, 'Name must be less than 100 characters'),
@@ -19,8 +22,10 @@ const signUpSchema = z.object({
 });
 
 const SignUpPage = () => {
-  const { signup, isAuthenticated, isLoading } = useAuth();
+  const { signup, isAuthenticated, isLoading, role } = useAuth();
   const navigate = useNavigate();
+  const t = useTranslation();
+  const { isRTL } = useLanguage();
   
   const [formData, setFormData] = useState({ 
     name: '', 
@@ -33,17 +38,17 @@ const SignUpPage = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // Redirect authenticated users
   useEffect(() => {
-    if (isAuthenticated && !isLoading) {
-      navigate('/dashboard', { replace: true });
-    }
-  }, [isAuthenticated, isLoading, navigate]);
+    if (!isAuthenticated || isLoading) return;
+    if (role === null) return;
+    const path = role === 'admin' ? '/admin' : role === 'tailor' ? '/tailor' : '/dashboard';
+    navigate(path, { replace: true });
+  }, [isAuthenticated, isLoading, role, navigate]);
 
   const passwordRequirements = [
-    { label: 'At least 8 characters', met: formData.password.length >= 8 },
-    { label: 'Contains a number', met: /\d/.test(formData.password) },
-    { label: 'Contains uppercase letter', met: /[A-Z]/.test(formData.password) },
+    { label: t('passwordMinLength'), met: formData.password.length >= 8 },
+    { label: t('passwordContainsNumber'), met: /\d/.test(formData.password) },
+    { label: t('passwordContainsUppercase'), met: /[A-Z]/.test(formData.password) },
   ];
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -71,40 +76,26 @@ const SignUpPage = () => {
       setIsSubmitting(false);
     } else {
       toast.success('Account created successfully! Welcome to StitchMate!');
-      navigate('/dashboard');
+      // Redirect will happen automatically via useEffect when isAuthenticated changes
+      setIsSubmitting(false);
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-muted/30 to-background">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-background via-muted/30 to-background p-4 relative overflow-hidden">
-      {/* Decorative elements */}
-      <div className="absolute top-20 left-10 w-32 h-32 bg-primary/10 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute bottom-20 right-10 w-40 h-40 bg-secondary/10 rounded-full blur-3xl animate-pulse" />
-      <div className="absolute top-1/2 left-1/4 w-24 h-24 bg-accent/10 rounded-full blur-2xl" />
+    <div className="relative min-h-screen flex items-center justify-center bg-[rgba(139,21,56,1)] p-4 overflow-hidden">
+      <AnimatedBackground />
       
       <GlassmorphicCard className="w-full max-w-md p-8 relative z-10">
         {/* Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-primary/10 rounded-2xl mb-4 relative">
-            <Scissors className="w-8 h-8 text-primary" />
-            <Sparkles className="w-4 h-4 text-primary absolute -top-1 -right-1 animate-pulse" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">Create Account</h1>
-          <p className="text-muted-foreground mt-2">Join StitchMate and start your fashion journey</p>
+          <h1 className="text-2xl font-bold text-white">{t('createYourAccount')}</h1>
+          <p className="text-white/80 mt-2">{t('signUpSubtitle')}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="relative">
             <AnimatedInput
-              label="Full Name"
+              label={t('fullName')}
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -115,18 +106,19 @@ const SignUpPage = () => {
 
           <div className="relative">
             <AnimatedInput
-              label="Email Address"
+              label={t('email')}
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               error={errors.email}
+              dir={isRTL ? 'ltr' : undefined}
             />
             <Mail className="absolute right-4 top-4 w-4 h-4 text-muted-foreground" />
           </div>
 
           <div className="relative">
             <AnimatedInput
-              label="Password"
+              label={t('password')}
               type={showPassword ? 'text' : 'password'}
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
@@ -141,14 +133,13 @@ const SignUpPage = () => {
             </button>
           </div>
 
-          {/* Password requirements */}
           {formData.password && (
             <div className="space-y-1.5 px-1">
               {passwordRequirements.map((req, index) => (
-                <div 
-                  key={index} 
+                <div
+                  key={index}
                   className={`flex items-center gap-2 text-xs transition-colors ${
-                    req.met ? 'text-green-500' : 'text-muted-foreground'
+                    req.met ? 'text-[#D4A017]' : 'text-white/60'
                   }`}
                 >
                   <Check className={`w-3 h-3 ${req.met ? 'opacity-100' : 'opacity-40'}`} />
@@ -160,7 +151,7 @@ const SignUpPage = () => {
 
           <div className="relative">
             <AnimatedInput
-              label="Confirm Password"
+              label={t('confirmPassword')}
               type={showConfirmPassword ? 'text' : 'password'}
               value={formData.confirmPassword}
               onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
@@ -175,55 +166,45 @@ const SignUpPage = () => {
             </button>
           </div>
 
-          <Button
-            type="submit"
-            className="w-full h-12 text-base font-medium mt-6"
-            disabled={isSubmitting}
-          >
+          <Button type="submit" className="w-full h-12 text-base font-medium mt-6" disabled={isSubmitting}>
             {isSubmitting ? (
               <span className="flex items-center gap-2">
                 <div className="w-4 h-4 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-                Creating account...
+                {t('creatingAccount')}
               </span>
             ) : (
               <span className="flex items-center gap-2">
-                Create Account
+                {t('createAccount')}
                 <ArrowRight className="w-4 h-4" />
               </span>
             )}
           </Button>
         </form>
 
-        {/* Divider */}
         <div className="relative my-6">
           <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-border" />
+            <div className="w-full border-t border-white/20" />
           </div>
           <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-card px-3 text-muted-foreground">Already have an account?</span>
+            <span className="bg-card px-3 text-white/70">{t('alreadyHaveAccount')}</span>
           </div>
         </div>
 
-        {/* Sign in link */}
         <div className="space-y-3">
           <Link to="/auth">
-            <Button variant="outline" className="w-full h-11">
-              Sign In
-            </Button>
+            <Button variant="outline" className="w-full h-11">{t('signIn')}</Button>
           </Link>
-          
-          <Link to="/tailor-apply">
-            <Button variant="ghost" className="w-full h-11 text-muted-foreground hover:text-foreground">
+          <Link to="/tailor-intro">
+            <Button variant="ghost" className="w-full h-11 text-muted-foreground">
               <Scissors className="w-4 h-4 mr-2" />
-              Apply as a Tailor
+              {t('signInAsTailor')}
             </Button>
           </Link>
         </div>
 
-        {/* Back to home */}
         <div className="text-center mt-6">
-          <Link to="/" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-            ← Back to Home
+          <Link to="/" className="text-sm text-white/70 hover:text-white transition-colors">
+            {t('backToHome')}
           </Link>
         </div>
       </GlassmorphicCard>

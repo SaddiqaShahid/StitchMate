@@ -7,12 +7,14 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useTranslation } from '@/hooks/useTranslation';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
 
 /**
  * TailorLayout - Dashboard layout for tailors
  */
 const TailorLayout: React.FC = () => {
-  const { user, profile, role, isDemoMode, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, profile, role, isAuthenticated, isLoading, logout } = useAuth();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = React.useState(true);
 
@@ -24,19 +26,34 @@ const TailorLayout: React.FC = () => {
     );
   }
 
-  // Allow access if user is authenticated AND (is a tailor OR in demo mode)
-  if (!isAuthenticated || (role !== 'tailor' && !isDemoMode)) {
+  if (!isAuthenticated) {
     return <Navigate to="/auth" replace />;
   }
 
+  // While role is still resolving, don't send anyone to /dashboard (null !== 'tailor' was mis-routing tailors).
+  if (role === null) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#8B1538]">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#FFD700]" />
+      </div>
+    );
+  }
+
+  if (role !== 'tailor') {
+    const redirect = role === 'admin' ? '/admin' : '/dashboard';
+    return <Navigate to={redirect} replace />;
+  }
+
+  const t = useTranslation();
+
   const navItems = [
-    { path: '/tailor', label: 'Overview', icon: Home },
-    { path: '/tailor/profile', label: 'My Profile', icon: User },
-    { path: '/tailor/orders', label: 'Order Requests', icon: Package },
-    { path: '/tailor/marketplace', label: 'My Shop', icon: ShoppingBag },
-    { path: '/tailor/delivery', label: 'Deliveries', icon: Truck },
-    { path: '/tailor/earnings', label: 'Earnings', icon: DollarSign },
-    { path: '/tailor/settings', label: 'Settings', icon: Settings },
+    { path: '/tailor', label: t('dashboard'), icon: Home },
+    { path: '/tailor/profile', label: t('tailorProfile'), icon: User },
+    { path: '/tailor/bidding', label: 'Browse & Bid', icon: ShoppingBag },
+    { path: '/tailor/orders', label: t('tailorOrders'), icon: Package },
+    { path: '/tailor/delivery', label: t('tailorDelivery'), icon: Truck },
+    { path: '/tailor/earnings', label: t('tailorEarnings'), icon: DollarSign },
+    { path: '/tailor/settings', label: t('settings'), icon: Settings },
   ];
 
   return (
@@ -55,7 +72,7 @@ const TailorLayout: React.FC = () => {
             {sidebarOpen && (
               <div className="animate-slide-in-right">
                 <span className="font-bold text-lg text-[#FFD700]">StitchMate</span>
-                <p className="text-xs text-[#FFD700]/70">Tailor Portal</p>
+                <p className="text-xs text-[#FFD700]/70">{t('tailorPortal')}</p>
               </div>
             )}
           </Link>
@@ -97,18 +114,23 @@ const TailorLayout: React.FC = () => {
             {sidebarOpen && (
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-bold text-white truncate">{profile?.full_name || user?.email}</p>
-                <p className="text-xs text-[#FFD700]/70">Master Tailor</p>
+                <p className="text-xs text-[#FFD700]/70">{t('masterTailor')}</p>
               </div>
             )}
           </div>
+          {sidebarOpen && (
+            <div className="mt-3 mb-1">
+              <LanguageSwitcher variant="full" className="justify-center" />
+            </div>
+          )}
           <Button
             variant="ghost"
             size="sm"
             onClick={logout}
-            className={cn("mt-3 text-[#FF6666] hover:text-[#FF4444] hover:bg-[#FF4444]/10 border border-[#FF6666]/30", sidebarOpen ? "w-full" : "w-full justify-center")}
+            className={cn("mt-2 text-[#FF6666] hover:text-[#FF4444] hover:bg-[#FF4444]/10 border border-[#FF6666]/30", sidebarOpen ? "w-full" : "w-full justify-center")}
           >
             <LogOut className="w-4 h-4" />
-            {sidebarOpen && <span className="ml-2">Logout</span>}
+            {sidebarOpen && <span className="ml-2">{t('signOut')}</span>}
           </Button>
         </div>
       </aside>

@@ -2,7 +2,13 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { ChatAvatar } from './ChatAvatar';
 
-export const TypingIndicator: React.FC = () => {
+interface TypingIndicatorProps {
+  typingLabel?: string;
+}
+
+export const TypingIndicator: React.FC<TypingIndicatorProps> = ({
+  typingLabel = 'Sana is typing...',
+}) => {
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -37,7 +43,7 @@ export const TypingIndicator: React.FC = () => {
           animate={{ opacity: [0.5, 1, 0.5] }}
           transition={{ duration: 1.5, repeat: Infinity }}
         >
-          Sana is typing...
+          {typingLabel}
         </motion.p>
       </div>
     </motion.div>

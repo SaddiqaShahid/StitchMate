@@ -1,178 +1,363 @@
-import React from 'react';
-import { Package, Truck, CheckCircle, Clock, Scissors, MapPin } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Package, Clock, CheckCircle, Loader2, User, MessageSquare,
+  ChevronDown, ChevronUp, RefreshCw, Gavel, ArrowRight, X, Send
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { AnimatedCard, AnimatedCardContent, AnimatedCardHeader, AnimatedCardTitle } from '@/components/ui/AnimatedCard';
+import { AnimatedCard, AnimatedCardContent } from '@/components/ui/AnimatedCard';
+import { AnimatedBackground } from '@/components/animations/AnimatedBackground';
 import { cn } from '@/lib/utils';
-import dressPreview from '@/assets/dress-preview.png';
+import { useAuth } from '@/contexts/AuthContext';
+import { toast } from 'sonner';
+import {
+  getUserOrders, counterBid, acceptBid,
+  type Order, type OrderBid,
+} from '@/lib/ordersApi';
+import { useTranslation } from '@/hooks/useTranslation';
 
-/**
- * MyOrders - Page for viewing order history and tracking
- */
+const STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  posted_for_bidding: { label: 'Waiting for Bids',  color: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+  bidding:            { label: 'Bids Received',      color: 'bg-[#D4A017]/20 text-[#D4A017] border-[#D4A017]/30' },
+  accepted:           { label: 'Bid Accepted',       color: 'bg-green-500/20 text-green-300 border-green-500/30' },
+  confirmed:          { label: 'Confirmed',          color: 'bg-green-600/20 text-green-200 border-green-600/30' },
+  in_progress:        { label: 'In Progress',        color: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+  completed:          { label: 'Completed',          color: 'bg-gray-500/20 text-gray-300 border-gray-500/30' },
+  cancelled:          { label: 'Cancelled',          color: 'bg-red-500/20 text-red-300 border-red-500/30' },
+};
+
 const MyOrders: React.FC = () => {
-  const orders = [
-    {
-      id: 'ORD-001',
-      item: 'Embroidered Silk Kameez',
-      tailor: 'Master Ali Tailors',
-      status: 'stitching',
-      progress: 65,
-      estimatedDelivery: '25 Dec 2024',
-      image: dressPreview,
-      timeline: [
-        { step: 'Order Placed', completed: true, date: '15 Dec' },
-        { step: 'Fabric Cutting', completed: true, date: '17 Dec' },
-        { step: 'Stitching', completed: false, date: 'In Progress' },
-        { step: 'Finishing', completed: false, date: 'Pending' },
-        { step: 'Delivery', completed: false, date: '25 Dec' },
-      ],
-    },
-    {
-      id: 'ORD-002',
-      item: 'Wedding Lehenga Set',
-      tailor: 'Royal Stitch House',
-      status: 'cutting',
-      progress: 30,
-      estimatedDelivery: '5 Jan 2025',
-      image: dressPreview,
-      timeline: [
-        { step: 'Order Placed', completed: true, date: '20 Dec' },
-        { step: 'Fabric Cutting', completed: false, date: 'In Progress' },
-        { step: 'Stitching', completed: false, date: 'Pending' },
-        { step: 'Finishing', completed: false, date: 'Pending' },
-        { step: 'Delivery', completed: false, date: '5 Jan' },
-      ],
-    },
-    {
-      id: 'ORD-003',
-      item: 'Casual Kurta',
-      tailor: 'Fashion Hub',
-      status: 'delivered',
-      progress: 100,
-      estimatedDelivery: '10 Dec 2024',
-      image: dressPreview,
-      timeline: [
-        { step: 'Order Placed', completed: true, date: '1 Dec' },
-        { step: 'Fabric Cutting', completed: true, date: '3 Dec' },
-        { step: 'Stitching', completed: true, date: '6 Dec' },
-        { step: 'Finishing', completed: true, date: '8 Dec' },
-        { step: 'Delivery', completed: true, date: '10 Dec' },
-      ],
-    },
-  ];
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const t = useTranslation();
 
-  const getStatusBadge = (status: string) => {
-    const styles: Record<string, string> = {
-      cutting: 'bg-gold/20 text-gold',
-      stitching: 'bg-primary/20 text-primary',
-      finishing: 'bg-mint/20 text-mint',
-      delivered: 'bg-secondary text-secondary-foreground',
-    };
-    return styles[status] || 'bg-muted text-muted-foreground';
+  const [orders, setOrders]                 = useState<Order[]>([]);
+  const [loading, setLoading]               = useState(true);
+  const [expandedOrder, setExpandedOrder]   = useState<string | null>(null);
+  const [counterBidId, setCounterBidId]     = useState<string | null>(null);
+  const [counterAmount, setCounterAmount]   = useState('');
+  const [counterMessage, setCounterMessage] = useState('');
+  const [actioning, setActioning]           = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const data = await getUserOrders(user.id);
+      setOrders(data);
+    } catch {
+      toast.error('Failed to load orders.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleAcceptBid = async (bid: OrderBid, order: Order) => {
+    setActioning(bid.id);
+    try {
+      await acceptBid(bid.id, order.id);
+      toast.success('Bid accepted! Proceed to booking.', { description: `${bid.tailor_shop_name ?? bid.tailor_name} · Rs. ${bid.amount.toLocaleString()}` });
+      await load();
+      navigate(`/dashboard/booking?orderId=${order.id}`);
+    } catch {
+      toast.error('Failed to accept bid.');
+    } finally {
+      setActioning(null);
+    }
   };
 
-  return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold mb-2 flex items-center gap-3">
-          <Package className="w-8 h-8 text-coral" />
-          My Orders
-        </h1>
-        <p className="text-muted-foreground">Track your orders and view order history</p>
+  const handleCounter = async (bid: OrderBid) => {
+    if (!counterAmount || isNaN(Number(counterAmount))) {
+      toast.error('Enter a valid counter amount.');
+      return;
+    }
+    setActioning(bid.id);
+    try {
+      await counterBid(bid.id, Number(counterAmount), counterMessage);
+      toast.success('Counter offer sent!');
+      setCounterBidId(null);
+      setCounterAmount('');
+      setCounterMessage('');
+      await load();
+    } catch {
+      toast.error('Failed to send counter offer.');
+    } finally {
+      setActioning(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="relative min-h-screen bg-[#8B1538] flex items-center justify-center">
+        <AnimatedBackground />
+        <Loader2 className="w-10 h-10 text-[#D4A017] animate-spin relative z-10" />
       </div>
+    );
+  }
 
-      {/* Orders List */}
-      <div className="space-y-6">
-        {orders.map((order, index) => (
-          <AnimatedCard
-            key={order.id}
-            variant="bordered"
-            hoverEffect="glow"
-            className={`animate-slide-up stagger-${index + 1}`}
+  return (
+    <div className="relative min-h-screen bg-[#8B1538] overflow-hidden">
+      <AnimatedBackground />
+
+      <div className="space-y-8 relative z-10 p-6 md:p-12">
+        {/* Header */}
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold mb-1 flex items-center gap-3 text-white">
+              <Package className="w-8 h-8 text-[#D4A017]" />
+              {t('myOrders')}
+            </h1>
+            <p className="text-white/70">Track your orders and manage tailor bids</p>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={load}
+            className="text-white/70 hover:text-white hover:bg-white/10"
           >
-            <AnimatedCardContent className="pt-6">
-              <div className="flex flex-col lg:flex-row gap-6">
-                {/* Order Info */}
-                <div className="flex gap-4 lg:w-1/3">
-                  <img
-                    src={order.image}
-                    alt={order.item}
-                    className="w-24 h-24 object-cover rounded-xl"
-                  />
-                  <div>
-                    <h3 className="font-semibold text-lg">{order.item}</h3>
-                    <p className="text-sm text-muted-foreground">{order.id}</p>
-                    <p className="text-sm text-muted-foreground flex items-center gap-1 mt-1">
-                      <Scissors className="w-3 h-3" />
-                      {order.tailor}
-                    </p>
-                    <span className={cn('inline-block px-3 py-1 rounded-full text-xs font-medium mt-2 capitalize', getStatusBadge(order.status))}>
-                      {order.status}
-                    </span>
-                  </div>
-                </div>
+            <RefreshCw className="w-5 h-5" />
+          </Button>
+        </div>
 
-                {/* Timeline */}
-                <div className="flex-1">
-                  <div className="flex items-center justify-between mb-3">
-                    <p className="text-sm font-medium">Order Progress</p>
-                    <p className="text-sm text-muted-foreground flex items-center gap-1">
-                      <Truck className="w-4 h-4" />
-                      Est. {order.estimatedDelivery}
-                    </p>
-                  </div>
-                  
-                  {/* Progress Bar */}
-                  <div className="h-2 bg-muted rounded-full overflow-hidden mb-4">
-                    <div
-                      className="h-full bg-gradient-to-r from-primary via-mint to-gold rounded-full transition-all duration-1000 relative"
-                      style={{ width: `${order.progress}%` }}
-                    >
-                      {order.status !== 'delivered' && (
-                        <div className="absolute right-0 top-1/2 -translate-y-1/2 w-4 h-4">
-                          <Scissors className="w-4 h-4 text-primary-foreground animate-sewing" />
+        {/* Empty state */}
+        {orders.length === 0 && (
+          <div className="flex flex-col items-center justify-center gap-5 py-24 text-center">
+            <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center">
+              <Package className="w-10 h-10 text-white/30" />
+            </div>
+            <p className="text-white/50 text-lg">No orders yet</p>
+            <Button
+              className="bg-gradient-to-r from-[#D4A017] to-[#E6B31E] text-white font-bold"
+              onClick={() => navigate('/dashboard/fabric-upload')}
+            >
+              Start Your First Order
+            </Button>
+          </div>
+        )}
+
+        {/* Orders list */}
+        <div className="space-y-6">
+          {orders.map((order, index) => {
+            const statusInfo = STATUS_LABELS[order.status] ?? { label: order.status, color: 'bg-white/10 text-white border-white/20' };
+            const activeBids = (order.bids ?? []).filter((b) => b.status !== 'rejected');
+            const isExpanded = expandedOrder === order.id;
+
+            return (
+              <AnimatedCard
+                key={order.id}
+                variant="glass"
+                hoverEffect="glow"
+                className={`animate-slide-up stagger-${Math.min(index + 1, 4)} bg-white/10 backdrop-blur-sm border-white/20`}
+              >
+                <AnimatedCardContent className="pt-5">
+                  {/* Order header */}
+                  <div className="flex flex-col sm:flex-row gap-4 sm:items-start justify-between mb-4">
+                    <div className="flex gap-4">
+                      {/* Try-on thumbnail */}
+                      {order.tryon_image_data ? (
+                        <img
+                          src={order.tryon_image_data}
+                          alt="Try-on"
+                          className="w-16 h-20 object-cover rounded-xl border border-[#D4A017]/40 flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-20 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center flex-shrink-0">
+                          <Package className="w-6 h-6 text-white/30" />
                         </div>
+                      )}
+                      <div>
+                        <h3 className="font-bold text-white text-lg">
+                          {order.selected_design_names ?? 'Custom Order'}
+                        </h3>
+                        <p className="text-white/50 text-sm font-mono">#{order.id.slice(0, 8).toUpperCase()}</p>
+                        {order.design_description && (
+                          <p className="text-white/60 text-sm mt-1 line-clamp-1">{order.design_description}</p>
+                        )}
+                        <div className="flex items-center gap-2 mt-2 flex-wrap">
+                          <span className={cn('inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border', statusInfo.color)}>
+                            {statusInfo.label}
+                          </span>
+                          {order.delivery_preference && (
+                            <span className="text-white/40 text-xs capitalize">{order.delivery_preference}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 sm:flex-col sm:items-end gap-y-2">
+                      <p className="text-white/40 text-xs whitespace-nowrap">
+                        {new Date(order.created_at).toLocaleDateString()}
+                      </p>
+                      {activeBids.length > 0 && (
+                        <span className="text-[#D4A017] text-xs font-bold flex items-center gap-1">
+                          <Gavel className="w-3 h-3" />
+                          {activeBids.length} bid{activeBids.length > 1 ? 's' : ''}
+                        </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Timeline Steps */}
-                  <div className="flex justify-between">
-                    {order.timeline.map((step, i) => (
-                      <div key={i} className="flex flex-col items-center text-center">
-                        <div className={cn(
-                          'w-8 h-8 rounded-full flex items-center justify-center mb-1 transition-all',
-                          step.completed
-                            ? 'bg-mint text-secondary-foreground'
-                            : 'bg-muted text-muted-foreground'
-                        )}>
-                          {step.completed ? (
-                            <CheckCircle className="w-4 h-4" />
-                          ) : (
-                            <Clock className="w-4 h-4" />
+                  {/* Status-specific CTAs */}
+                  {order.status === 'posted_for_bidding' && (
+                    <div className="flex items-center gap-2 p-3 bg-blue-500/10 rounded-xl border border-blue-500/20">
+                      <Clock className="w-4 h-4 text-blue-400 animate-pulse" />
+                      <p className="text-blue-300 text-sm">Waiting for tailors to submit bids…</p>
+                    </div>
+                  )}
+
+                  {order.status === 'accepted' && (
+                    <Button
+                      className="w-full sm:w-auto bg-gradient-to-r from-[#D4A017] to-[#E6B31E] text-white font-bold"
+                      onClick={() => navigate(`/dashboard/booking?orderId=${order.id}`)}
+                    >
+                      <CheckCircle className="w-4 h-4 mr-2" />
+                      Proceed to Booking & Payment
+                      <ArrowRight className="w-4 h-4 ml-2" />
+                    </Button>
+                  )}
+
+                  {(order.status === 'confirmed' || order.status === 'in_progress') && (
+                    <div className="flex items-center gap-2 p-3 bg-green-500/10 rounded-xl border border-green-500/20">
+                      <CheckCircle className="w-4 h-4 text-green-400" />
+                      <p className="text-green-300 text-sm font-medium">
+                        {order.status === 'confirmed' ? 'Order confirmed — tailor will begin soon.' : 'Your garment is being stitched!'}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Expand/collapse bids section */}
+                  {activeBids.length > 0 && order.status !== 'confirmed' && order.status !== 'completed' && (
+                    <button
+                      className="flex items-center gap-2 mt-4 text-sm text-[#D4A017] hover:text-[#E6B31E] transition-colors"
+                      onClick={() => setExpandedOrder(isExpanded ? null : order.id)}
+                    >
+                      <Gavel className="w-4 h-4" />
+                      {isExpanded ? 'Hide Bids' : `View ${activeBids.length} Bid${activeBids.length > 1 ? 's' : ''}`}
+                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+                  )}
+
+                  {/* Bids expanded */}
+                  {isExpanded && (
+                    <div className="mt-4 space-y-3 pt-4 border-t border-white/10">
+                      {activeBids.map((bid) => (
+                        <div key={bid.id} className="p-4 bg-white/5 rounded-xl border border-white/10 space-y-3">
+                          {/* Tailor info */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#D4A017]/30 to-[#A31D45]/30 flex items-center justify-center border border-white/20">
+                                <User className="w-5 h-5 text-[#D4A017]" />
+                              </div>
+                              <div>
+                                <p className="font-bold text-white text-sm">{bid.tailor_shop_name ?? 'Tailor'}</p>
+                                <p className="text-white/50 text-xs">{bid.tailor_name}</p>
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-[#D4A017] font-bold text-lg">Rs. {bid.amount.toLocaleString()}</p>
+                              <p className="text-white/40 text-xs">{bid.estimated_days} days</p>
+                            </div>
+                          </div>
+
+                          {bid.message && (
+                            <div className="flex items-start gap-2 p-2 bg-white/5 rounded-lg">
+                              <MessageSquare className="w-3.5 h-3.5 text-white/40 mt-0.5 flex-shrink-0" />
+                              <p className="text-white/60 text-xs">{bid.message}</p>
+                            </div>
+                          )}
+
+                          {/* Counter-offer from customer (if sent) */}
+                          {bid.status === 'customer_countered' && bid.counter_amount && (
+                            <div className="p-3 bg-[#D4A017]/10 rounded-xl border border-[#D4A017]/30">
+                              <p className="text-[#D4A017] text-xs font-bold mb-1">Your Counter Offer</p>
+                              <p className="text-white font-semibold">Rs. {bid.counter_amount.toLocaleString()}</p>
+                              {bid.counter_message && <p className="text-white/60 text-xs mt-1">{bid.counter_message}</p>}
+                              <p className="text-white/40 text-xs mt-2 animate-pulse">Waiting for tailor's response…</p>
+                            </div>
+                          )}
+
+                          {/* Actions: only show if bid is pending */}
+                          {bid.status === 'pending' && order.status === 'bidding' && (
+                            <div className="flex gap-2 flex-wrap">
+                              <Button
+                                size="sm"
+                                className="bg-green-600 hover:bg-green-700 text-white font-bold"
+                                onClick={() => handleAcceptBid(bid, order)}
+                                disabled={!!actioning}
+                              >
+                                {actioning === bid.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle className="w-3 h-3 mr-1" />}
+                                Accept
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="border-[#D4A017]/50 text-[#D4A017] hover:bg-[#D4A017]/10"
+                                onClick={() => setCounterBidId(counterBidId === bid.id ? null : bid.id)}
+                                disabled={!!actioning}
+                              >
+                                Counter Offer
+                              </Button>
+                            </div>
+                          )}
+
+                          {/* Counter offer form */}
+                          {counterBidId === bid.id && (
+                            <div className="p-3 bg-white/5 rounded-xl border border-white/10 space-y-3">
+                              <p className="text-white text-sm font-bold">Your Counter Offer</p>
+                              <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                  <label className="text-white/60 text-xs mb-1 block">Counter Amount (Rs.)</label>
+                                  <input
+                                    type="number"
+                                    value={counterAmount}
+                                    onChange={(e) => setCounterAmount(e.target.value)}
+                                    placeholder="e.g. 4500"
+                                    className="w-full p-2 bg-white/10 border border-white/20 rounded-lg text-white text-sm outline-none focus:border-[#D4A017] transition-all"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-white/60 text-xs mb-1 block">Message (optional)</label>
+                                  <input
+                                    type="text"
+                                    value={counterMessage}
+                                    onChange={(e) => setCounterMessage(e.target.value)}
+                                    placeholder="Reason for counter…"
+                                    className="w-full p-2 bg-white/10 border border-white/20 rounded-lg text-white text-sm outline-none focus:border-[#D4A017] transition-all"
+                                  />
+                                </div>
+                              </div>
+                              <div className="flex gap-2">
+                                <Button
+                                  size="sm"
+                                  className="bg-[#D4A017] hover:bg-[#E6B31E] text-white font-bold"
+                                  onClick={() => handleCounter(bid)}
+                                  disabled={!!actioning}
+                                >
+                                  {actioning === bid.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3 mr-1" />}
+                                  Send Counter
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-white/50"
+                                  onClick={() => setCounterBidId(null)}
+                                >
+                                  <X className="w-3 h-3" />
+                                </Button>
+                              </div>
+                            </div>
                           )}
                         </div>
-                        <p className="text-xs font-medium hidden sm:block">{step.step}</p>
-                        <p className="text-xs text-muted-foreground">{step.date}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Actions */}
-                <div className="flex lg:flex-col gap-2 lg:w-32">
-                  <Button variant="outline" size="sm" className="flex-1">
-                    <MapPin className="w-4 h-4 mr-1" />
-                    Track
-                  </Button>
-                  <Button variant="ghost" size="sm" className="flex-1">
-                    Details
-                  </Button>
-                </div>
-              </div>
-            </AnimatedCardContent>
-          </AnimatedCard>
-        ))}
+                      ))}
+                    </div>
+                  )}
+                </AnimatedCardContent>
+              </AnimatedCard>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

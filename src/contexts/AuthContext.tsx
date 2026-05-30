@@ -1,265 +1,347 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { User, Session } from '@supabase/supabase-js';
+import { createContext, useContext, ReactNode, useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { authAPI, getAccessToken, clearTokens, setTokens } from '@/lib/api';
+import { resolvePrimaryRole } from '@/lib/authRoles';
 
-export type UserRole = 'user' | 'tailor' | 'admin';
-export type ApplicationStatus = 'pending' | 'approved' | 'rejected';
-
-interface Profile {
-  id: string;
-  user_id: string;
-  full_name: string;
-  phone: string | null;
-  avatar_url: string | null;
-}
-
-interface TailorApplication {
-  id: string;
-  status: ApplicationStatus;
-  shop_name: string;
-  reviewed_at: string | null;
-}
-
-interface AuthContextType {
-  user: User | null;
-  session: Session | null;
-  profile: Profile | null;
-  role: UserRole | null;
-  tailorApplication: TailorApplication | null;
-  isDemoMode: boolean;
+type AuthContextType = {
   isAuthenticated: boolean;
+  user: any | null;
+  role: string | null;
+  userProfile: { fullName?: string; username?: string; phone?: string; avatar_url?: string } | null;
+  profile: { full_name?: string; username?: string; phone?: string; avatar_url?: string; email?: string } | null; // For backward compatibility
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<{ error: string | null }>;
-  adminLogin: (email: string, password: string) => Promise<{ error: string | null }>;
-  signup: (name: string, email: string, password: string) => Promise<{ error: string | null }>;
+  login: (email: string, password: string) => Promise<{ error?: string; data?: any }>;
+  signup: (name: string, email: string, password: string, username?: string) => Promise<{ error?: string }>;
+  signInWithGoogle: () => Promise<{ error?: string }>;
   logout: () => Promise<void>;
-  resetPassword: (email: string) => Promise<{ error: string | null }>;
-  refreshUserData: () => Promise<void>;
-}
+  resetPassword: (email: string) => Promise<{ error?: string }>;
+  /** Re-fetch role + profile from Supabase (e.g. after tailor OTP assigns role). */
+  refreshUserFromSupabase: () => Promise<void>;
+};
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [role, setRole] = useState<UserRole | null>(null);
-  const [tailorApplication, setTailorApplication] = useState<TailorApplication | null>(null);
+/** Reject if the promise does not settle in time so auth check can fall through to Supabase. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('auth_request_timeout')), ms);
+    promise
+      .then((v) => {
+        clearTimeout(t);
+        resolve(v);
+      })
+      .catch((e) => {
+        clearTimeout(t);
+        reject(e);
+      });
+  });
+}
+
+const BACKEND_AUTH_TIMEOUT_MS = 8000;
+const SUPABASE_PROFILE_TIMEOUT_MS = 12000;
+
+export const AuthProvider = ({ children }: { children: ReactNode }) => {
+  const [user, setUser] = useState<any | null>(null);
+  const [role, setRole] = useState<string | null>(null);
+  const [userProfile, setUserProfile] = useState<{ fullName?: string; username?: string; phone?: string; avatar_url?: string } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchUserData = async (userId: string) => {
+  // Check for existing session on mount
+  useEffect(() => {
+    checkAuthStatus();
+  }, []);
+
+  const checkAuthStatus = async () => {
+    setIsLoading(true);
+
     try {
-      // Fetch profile
-      const { data: profileData } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('user_id', userId)
-        .maybeSingle();
+      const token = getAccessToken();
 
-      if (profileData) {
-        setProfile(profileData as Profile);
-      }
+      if (token) {
+        try {
+          const userData = await withTimeout(authAPI.getMe(), BACKEND_AUTH_TIMEOUT_MS);
+          setUser({ id: userData.id, email: userData.email });
+          setRole(userData.role);
+          setUserProfile({
+            fullName: userData.fullName,
+            username: userData.username,
+            phone: userData.phone,
+            avatar_url: userData.avatar_url,
+          });
+          return;
+        } catch (error: unknown) {
+          console.warn(
+            'Backend /api auth unavailable or token invalid; will try Supabase session.',
+            error
+          );
 
-      // Fetch role (get the highest priority role: admin > tailor > user)
-      const { data: rolesData } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', userId)
-        .order('role', { ascending: false });
+          const refreshToken = localStorage.getItem('stitchmate_refresh_token');
+          if (refreshToken) {
+            try {
+              const response = await withTimeout(
+                fetch(`${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'}/api/auth/refresh`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ refresh_token: refreshToken }),
+                }),
+                BACKEND_AUTH_TIMEOUT_MS
+              );
 
-      if (rolesData && rolesData.length > 0) {
-        // Prioritize admin > tailor > user
-        const roles = rolesData.map((r: { role: string }) => r.role);
-        if (roles.includes('admin')) {
-          setRole('admin');
-        } else if (roles.includes('tailor')) {
-          setRole('tailor');
-        } else {
-          setRole('user');
+              if (response.ok) {
+                const data = await response.json();
+                setTokens(data.access_token, data.refresh_token);
+                const userData = await withTimeout(authAPI.getMe(), BACKEND_AUTH_TIMEOUT_MS);
+                setUser({ id: userData.id, email: userData.email });
+                setRole(userData.role);
+                setUserProfile({
+                  fullName: userData.fullName,
+                  username: userData.username,
+                  phone: userData.phone,
+                  avatar_url: userData.avatar_url,
+                });
+                return;
+              }
+              throw new Error('Token refresh failed');
+            } catch {
+              clearTokens();
+              setUser(null);
+              setRole(null);
+              setUserProfile(null);
+            }
+          } else {
+            clearTokens();
+            setUser(null);
+            setRole(null);
+            setUserProfile(null);
+          }
         }
       }
 
-      // Fetch tailor application if exists
-      const { data: applicationData } = await supabase
-        .from('tailor_applications')
-        .select('id, status, shop_name, reviewed_at')
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.user) {
+        setUser(session.user);
+        if (session.access_token) {
+          setTokens(session.access_token, session.refresh_token || '');
+        }
+        // Await role resolution so layouts don't treat role=null as "customer" and redirect tailors to /dashboard.
+        try {
+          await Promise.race([
+            fetchUserDataFromSupabase(session.user.id),
+            new Promise<void>((resolve) => setTimeout(resolve, SUPABASE_PROFILE_TIMEOUT_MS)),
+          ]);
+        } catch (e) {
+          console.warn('Supabase profile/role fetch:', e);
+        }
+      }
+    } catch (error) {
+      console.error('Error checking auth status:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const fetchUserDataFromSupabase = async (userId: string) => {
+    try {
+      // Multiple rows per user are valid (e.g. user + tailor). Never use .single() here.
+      const { data: roleRows, error: roleError } = await supabase
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', userId);
+
+      if (!roleError && roleRows && roleRows.length > 0) {
+        const roles = roleRows.map((r) => r.role as string);
+        setRole(resolvePrimaryRole(roles));
+      } else {
+        setRole('user');
+      }
+
+      const { data: profileData, error: profileError } = await supabase
+        .from('profiles')
+        .select('full_name, username, phone, avatar_url')
         .eq('user_id', userId)
-        .order('created_at', { ascending: false })
         .maybeSingle();
 
-      if (applicationData) {
-        setTailorApplication(applicationData as TailorApplication);
-      } else {
-        setTailorApplication(null);
+      if (!profileError && profileData) {
+        setUserProfile({
+          fullName: profileData.full_name,
+          username: profileData.username,
+          phone: profileData.phone,
+          avatar_url: profileData.avatar_url,
+        });
       }
     } catch (error) {
       console.error('Error fetching user data:', error);
+      setRole('user');
     }
   };
 
-  useEffect(() => {
-    // Set up auth state listener FIRST
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        
-        if (session?.user) {
-          // Defer data fetching to avoid deadlock
-          setTimeout(() => {
-            fetchUserData(session.user.id);
-          }, 0);
-        } else {
-          setProfile(null);
-          setRole(null);
-          setTailorApplication(null);
-        }
-        setIsLoading(false);
-      }
-    );
+  const refreshUserFromSupabase = async () => {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    setUser(session.user);
+    if (session.access_token) {
+      setTokens(session.access_token, session.refresh_token || '');
+    }
+    await Promise.race([
+      fetchUserDataFromSupabase(session.user.id),
+      new Promise<void>((resolve) => setTimeout(resolve, SUPABASE_PROFILE_TIMEOUT_MS)),
+    ]);
+  };
 
-    // THEN check for existing session
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
+  const login = async (email: string, password: string) => {
+    try {
+      const response = await authAPI.login({ email, password });
       
-      if (session?.user) {
-        fetchUserData(session.user.id);
-      }
-      setIsLoading(false);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
-
-  const login = async (email: string, password: string): Promise<{ error: string | null }> => {
-    try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      setUser({ id: response.user.id, email: response.user.email });
+      setRole(response.user.role);
+      setUserProfile({
+        fullName: response.user.fullName,
+        username: response.user.username
       });
-
-      if (error) {
-        return { error: error.message };
-      }
-
-      return { error: null };
-    } catch (err) {
-      return { error: 'An unexpected error occurred' };
-    }
-  };
-
-  const adminLogin = async (email: string, password: string): Promise<{ error: string | null }> => {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-
-      if (error) {
-        return { error: error.message };
-      }
-
-      // Verify user has admin role
-      if (data.user) {
-        const { data: roleData } = await supabase
-          .from('user_roles')
-          .select('role')
-          .eq('user_id', data.user.id)
-          .eq('role', 'admin')
-          .maybeSingle();
-
-        if (!roleData) {
-          await supabase.auth.signOut();
-          return { error: 'Access denied. Admin credentials required.' };
-        }
-      }
-
-      return { error: null };
-    } catch (err) {
-      return { error: 'An unexpected error occurred' };
-    }
-  };
-
-  const refreshUserData = async () => {
-    if (user?.id) {
-      await fetchUserData(user.id);
-    }
-  };
-
-  const signup = async (name: string, email: string, password: string): Promise<{ error: string | null }> => {
-    try {
-      const redirectUrl = `${window.location.origin}/`;
       
-      const { error } = await supabase.auth.signUp({
+      return { error: null, data: response };
+    } catch (error: any) {
+      return { error: error.message || 'Login failed' };
+    }
+  };
+
+  const signup = async (name: string, email: string, password: string, username?: string) => {
+    try {
+      const response = await authAPI.signup({
+        fullName: name,
+        username,
         email,
-        password,
+        password
+      });
+      
+      setUser({ id: response.user.id, email: response.user.email });
+      setRole(response.user.role);
+      setUserProfile({
+        fullName: response.user.fullName,
+        username: response.user.username
+      });
+      
+      return { error: null };
+    } catch (error: any) {
+      return { error: error.message || 'Signup failed' };
+    }
+  };
+
+  const signInWithGoogle = async () => {
+    try {
+      // Use Supabase JS SDK directly — most reliable approach
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
         options: {
-          emailRedirectTo: redirectUrl,
-          data: {
-            full_name: name,
+          redirectTo: `${window.location.origin}/auth/callback`,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'consent',
           },
         },
       });
 
       if (error) {
-        if (error.message.includes('already registered')) {
-          return { error: 'This email is already registered. Please sign in instead.' };
-        }
-        return { error: error.message };
+        return { error: error.message || 'Google sign-in failed. Ensure Google OAuth is enabled in Supabase Dashboard.' };
       }
 
+      // signInWithOAuth triggers a browser redirect automatically — nothing more needed
       return { error: null };
-    } catch (err) {
-      return { error: 'An unexpected error occurred' };
+    } catch (error: any) {
+      console.error('Google sign-in exception:', error);
+      return { error: error?.message || 'Google sign-in failed. Please try again.' };
     }
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
+    // Clear state and tokens first so UI updates immediately
     setUser(null);
-    setSession(null);
-    setProfile(null);
     setRole(null);
-    setTailorApplication(null);
-  };
+    setUserProfile(null);
+    authAPI.logout();
 
-  const resetPassword = async (email: string): Promise<{ error: string | null }> => {
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth?mode=reset`,
-      });
-
-      if (error) {
-        return { error: error.message };
-      }
-
-      return { error: null };
-    } catch (err) {
-      return { error: 'An unexpected error occurred' };
+      await supabase.auth.signOut();
+    } catch (error) {
+      console.error('Supabase signOut error:', error);
+      // State and tokens already cleared — user is logged out
     }
   };
 
-  // Demo mode: user has pending application and can access tailor dashboard
-  const isDemoMode = !!tailorApplication && tailorApplication.status === 'pending' && role === 'user';
+  const resetPassword = async (email: string) => {
+    try {
+      // Use Supabase for password reset
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/auth?mode=reset`,
+      });
+      return { error: error?.message || null };
+    } catch (error: any) {
+      return { error: error.message || 'Failed to send reset email' };
+    }
+  };
+
+  // Listen for Supabase auth changes (for OAuth flows)
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (session?.user) {
+        setUser(session.user);
+        if (!getAccessToken() && session.access_token) {
+          setTokens(session.access_token, session.refresh_token || '');
+        }
+        try {
+          await Promise.race([
+            fetchUserDataFromSupabase(session.user.id),
+            new Promise<void>((resolve) => setTimeout(resolve, SUPABASE_PROFILE_TIMEOUT_MS)),
+          ]);
+        } catch (e) {
+          console.warn('onAuthStateChange profile/role:', e);
+        }
+      } else {
+        // Only clear if we're actually logging out
+        if (event === 'SIGNED_OUT') {
+          setUser(null);
+          setRole(null);
+          setUserProfile(null);
+          clearTokens();
+        }
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // Create profile object for backward compatibility
+  const profile = userProfile ? {
+    full_name: userProfile.fullName,
+    username: userProfile.username,
+    phone: userProfile.phone,
+    avatar_url: userProfile.avatar_url,
+    email: user?.email
+  } : null;
 
   return (
-    <AuthContext.Provider value={{
-      user,
-      session,
-      profile,
-      role,
-      tailorApplication,
-      isDemoMode,
-      isAuthenticated: !!user,
-      isLoading,
-      login,
-      adminLogin,
-      signup,
-      logout,
-      resetPassword,
-      refreshUserData,
-    }}>
+    <AuthContext.Provider
+      value={{
+        isAuthenticated: !!user,
+        user,
+        role,
+        userProfile,
+        profile, // For backward compatibility with existing components
+        isLoading,
+        login,
+        signup,
+        signInWithGoogle,
+        logout,
+        resetPassword,
+        refreshUserFromSupabase,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -267,8 +349,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
   return context;
 };

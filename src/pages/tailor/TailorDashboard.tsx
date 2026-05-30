@@ -1,30 +1,44 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, DollarSign, Star, TrendingUp, ArrowRight, Clock, AlertTriangle, CheckCircle, Scissors, Award } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Package, DollarSign, Star, TrendingUp, ArrowRight, Clock, CheckCircle, Scissors, Award } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { LuxuryBackground } from '@/components/animations/LuxuryBackground';
+import { AnimatedBackground } from '@/components/animations/AnimatedBackground';
 import { motion } from 'framer-motion';
+import { useTranslation } from '@/hooks/useTranslation';
+import { getTailorOrderStats, getTailorConfirmedOrders, type ConfirmedOrder } from '@/lib/ordersApi';
+import { getMarketplaceOrders } from '@/lib/ordersApi';
 
-/**
- * TailorDashboard - Main overview page for tailors
- */
 const TailorDashboard: React.FC = () => {
   const { user, profile, isDemoMode, tailorApplication, role } = useAuth();
+  const t = useTranslation();
+
+  const [orderStats, setOrderStats]   = useState({ total: 0, pending: 0, completed: 0 });
+  const [openOrders, setOpenOrders]   = useState(0);
+  const [recentOrders, setRecent]     = useState<ConfirmedOrder[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    getTailorOrderStats(user.id).then(setOrderStats).catch(() => {});
+    getTailorConfirmedOrders(user.id).then((orders) => setRecent(orders.slice(0, 3))).catch(() => {});
+    getMarketplaceOrders().then((orders) => setOpenOrders(orders.length)).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const stats = [
-    { label: 'Pending Orders', value: 12, icon: Package, gradient: 'from-[#C41E3A] to-[#8B1538]', trend: '+3', bg: 'bg-[#C41E3A]/20' },
-    { label: 'This Month', value: 'Rs. 45,000', icon: DollarSign, gradient: 'from-[#FFD700] to-[#FFA500]', trend: '+12%', bg: 'bg-[#FFD700]/20' },
-    { label: 'Rating', value: '4.9', icon: Star, gradient: 'from-[#FFD700] to-[#C41E3A]', trend: '+0.2', bg: 'bg-[#FFD700]/20' },
-    { label: 'Completed', value: 156, icon: TrendingUp, gradient: 'from-[#A31D45] to-[#6B0F2D]', trend: '+8', bg: 'bg-[#A31D45]/20' },
+    { label: t('pendingOrdersLabel'), value: orderStats.pending, icon: Package, gradient: 'from-[#D4A017] to-[#B8860B]', trend: '' },
+    { label: 'Open in Marketplace', value: openOrders, icon: DollarSign, gradient: 'from-[#FFD700] to-[#FFA500]', trend: '' },
+    { label: t('ratingLabel'), value: '—', icon: Star, gradient: 'from-[#FFD700] to-[#C41E3A]', trend: '' },
+    { label: t('completedLabel'), value: orderStats.completed, icon: TrendingUp, gradient: 'from-[#A31D45] to-[#6B0F2D]', trend: '' },
   ];
 
-  const pendingOrders = [
-    { id: 'ORD-101', customer: 'Sarah Ahmed', item: 'Bridal Lehenga', dueDate: '28 Dec', priority: 'high' },
-    { id: 'ORD-102', customer: 'Fatima Khan', item: 'Silk Kameez', dueDate: '30 Dec', priority: 'medium' },
-    { id: 'ORD-103', customer: 'Ayesha Ali', item: 'Party Gown', dueDate: '2 Jan', priority: 'low' },
-  ];
+  const STATUS_MAP: Record<string, string> = {
+    pending: 'New',
+    in_progress: 'In Progress',
+    completed: 'Completed',
+    delivered: 'Delivered',
+  };
 
   const getPriorityColor = (priority: string) => {
     const colors: Record<string, string> = {
@@ -35,173 +49,116 @@ const TailorDashboard: React.FC = () => {
     return colors[priority] || 'bg-muted';
   };
 
+  const cardClasses =
+    "relative bg-white/50 backdrop-blur-sm border border-white/30 p-4 rounded-2xl flex flex-col justify-center shadow-lg";
+
   return (
-    <>
-      <LuxuryBackground />
+    <div className="relative min-h-screen bg-gradient-to-b from-[#FFE5B4] to-[#FFD1A4] px-6 md:px-12 overflow-hidden">
+      <AnimatedBackground />
+
       <div className="space-y-8 relative z-10">
-        {isDemoMode && tailorApplication && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <Alert className="bg-[#FFA500]/20 border-[#FFD700]/40 backdrop-blur-sm">
-              <AlertTriangle className="h-5 w-5 text-[#FFD700]" />
-              <AlertTitle className="text-lg font-bold text-white">Demo Mode Active</AlertTitle>
-              <AlertDescription className="text-[#FFD700]/90 mt-2 font-medium">
-                You are currently viewing the Tailor Dashboard in demo mode. Your application is <span className="font-bold text-[#FFD700]">under review</span> by our admin team. Full features and real order management will be activated once your application is approved.
-              </AlertDescription>
-            </Alert>
-          </motion.div>
-        )}
 
-        {role === 'tailor' && tailorApplication?.status === 'approved' && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <Alert className="bg-[#4CAF50]/20 border-[#4CAF50]/40 backdrop-blur-sm">
-              <CheckCircle className="h-5 w-5 text-[#4CAF50]" />
-              <AlertTitle className="text-lg font-bold text-white">Account Approved</AlertTitle>
-              <AlertDescription className="text-[#4CAF50]/90 mt-2 font-medium">
-                Congratulations! Your tailor application has been approved. You now have full access to all features and can start accepting orders.
-              </AlertDescription>
-            </Alert>
-          </motion.div>
-        )}
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#6B0F2D]/90 via-[#8B1538]/80 to-[#A31D45]/90 p-8 md:p-12 backdrop-blur-sm border border-[#FFD700]/20 shadow-2xl"
+        {/* Welcome Header */}
+        <motion.div 
+          initial={{ opacity: 0, y: -20 }} 
+          animate={{ opacity: 1, y: 0 }} 
+          transition={{ duration: 1 }}
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FFDAB9]/80 via-[#FFE4C4]/70 to-[#FFEBCD]/70 p-8 md:p-12 backdrop-blur-sm border border-[#D4A017]/20 shadow-2xl mx-1"
         >
-          <div className="absolute top-0 left-0 w-72 h-72 bg-[#FFD700]/10 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 right-0 w-56 h-56 bg-[#C41E3A]/20 rounded-full blur-2xl" />
-
-          <div className="relative z-10 flex items-start justify-between">
-            <div className="flex-1">
-              <div className="flex items-center gap-3 mb-4">
-                <Scissors className="w-8 h-8 text-[#FFD700] animate-pulse" />
-                <Award className="w-8 h-8 text-[#FFD700] animate-pulse" style={{ animationDelay: '0.3s' }} />
-              </div>
-              <h1 className="text-3xl md:text-5xl font-bold text-white mb-3">
-                Hello, <span className="text-[#FFD700]">{profile?.full_name || 'Master Tailor'}</span>!
+          <div className="flex items-center gap-3">
+      
+            <div>
+              <h1 className="text-3xl md:text-4xl font-bold text-[#5A0A1F]">
+                {t('tailorDashHello')}, {profile?.full_name || user?.email?.split('@')[0] || 'there'}!
               </h1>
-              <p className="text-[#FFD700]/90 text-lg md:text-xl mb-6 font-medium">
-                You have <span className="font-bold text-white">12 pending orders</span> to work on today
+              <p className="text-[#A31D45] text-lg font-medium">
+                Here’s {t('tailorDashSubtitle')}
               </p>
-              <Link to="/tailor/orders">
-                <Button
-                  size="lg"
-                  className="bg-[#FFD700] hover:bg-[#FFA500] text-[#8B1538] font-bold shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-105"
-                >
-                  <Package className="w-5 h-5 mr-2" />
-                  View All Orders
-                  <ArrowRight className="w-5 h-5 ml-2" />
-                </Button>
-              </Link>
             </div>
           </div>
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6"
-        >
+        {/* Stats / Actions Cards */}
+        <motion.div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
           {stats.map((stat, index) => {
             const Icon = stat.icon;
             return (
               <motion.div
                 key={stat.label}
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.4, delay: 0.1 * index }}
-                className="group relative"
+                className={cardClasses + " mx-1 cursor-pointer"}
+                whileHover={{ scale: 1.03, y: -3, boxShadow: "0px 10px 25px rgba(0,0,0,0.15)" }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ type: "spring", stiffness: 120, damping: 12 }}
               >
-                <div className="absolute inset-0 bg-gradient-to-br from-[#C41E3A]/40 to-[#8B1538]/40 rounded-2xl blur-xl group-hover:blur-2xl transition-all duration-300" />
-                <div className="relative bg-gradient-to-br from-[#A31D45]/90 to-[#6B0F2D]/90 backdrop-blur-sm border border-[#FFD700]/30 rounded-2xl p-6 shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-105 hover:border-[#FFD700]/60">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className={`w-14 h-14 rounded-xl bg-gradient-to-br ${stat.gradient} flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform duration-300`}>
-                      <Icon className="w-7 h-7 text-white" />
-                    </div>
-                    <span className={`text-xs font-bold ${stat.bg} text-white px-3 py-1.5 rounded-full border border-[#FFD700]/30`}>
-                      {stat.trend}
-                    </span>
+                <div className="flex flex-col items-center gap-4">
+                  <div className="w-14 h-14 rounded-xl bg-gradient-to-br from-[#D4A017] to-[#B8860B] flex items-center justify-center shadow-lg">
+                    <Icon className="w-7 h-7 text-white" />
                   </div>
-                  <p className="text-3xl font-bold text-white mb-1">{stat.value}</p>
-                  <p className="text-sm text-[#FFD700]/80 font-medium">{stat.label}</p>
+                  <h3 className="text-[#5A0A1F] text-xl font-bold text-center">{stat.label}</h3>
+                  <p className="text-[#7D1432]/90 text-center text-2xl font-bold">{stat.value}</p>
+                  <p className="text-[#A31D45]/80 mt-2 text-center font-medium">{stat.trend}</p>
                 </div>
               </motion.div>
             );
           })}
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.4 }}
-          className="relative"
-        >
-          <div className="absolute inset-0 bg-gradient-to-r from-[#C41E3A]/20 to-[#8B1538]/20 rounded-2xl blur-2xl" />
-          <div className="relative bg-gradient-to-br from-[#A31D45]/80 to-[#6B0F2D]/80 backdrop-blur-sm border border-[#FFD700]/30 rounded-2xl p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-                <Clock className="w-6 h-6 text-[#FFD700]" />
-                Pending Orders
-              </h2>
-              <Link to="/tailor/orders">
-                <Button
-                  size="sm"
-                  className="bg-transparent border border-[#FFD700]/40 text-[#FFD700] hover:bg-[#FFD700]/10 hover:border-[#FFD700] transition-all duration-300"
-                >
-                  View All <ArrowRight className="w-4 h-4 ml-1" />
-                </Button>
-              </Link>
-            </div>
-            <div className="space-y-4">
-              {pendingOrders.map((order, index) => (
+        {/* Pending Orders */}
+        <div className="grid lg:grid-cols-3 gap-6">
+
+          <div className={cardClasses + " lg:col-span-2 p-3 max-h-96 overflow-y-auto mx-1"}>
+              <h2 className="text-xl font-bold mb-3 text-center text-[#5A0A1F]">
+              {t('pendingOrdersLabel')}
+            </h2>
+            <div className="space-y-2">
+              {recentOrders.length === 0 ? (
+                <p className="text-center text-[#A31D45]/60 text-sm py-4">No confirmed orders yet</p>
+              ) : recentOrders.map(order => (
                 <motion.div
                   key={order.id}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.4, delay: 0.1 * index }}
-                  className="group relative"
+                  className="flex justify-between items-center p-2 rounded-xl bg-[#FFE5B4]/60 border-2 border-[#FFDAC1] shadow-sm cursor-pointer"
+                  whileHover={{ scale: 1.02, y: -2, boxShadow: "0px 8px 20px rgba(0,0,0,0.15)" }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ type: "spring", stiffness: 120, damping: 12 }}
                 >
-                  <div className="absolute inset-0 bg-[#8B1538]/30 rounded-xl blur-md group-hover:blur-lg transition-all duration-300" />
-                  <div className="relative flex items-center justify-between p-5 bg-gradient-to-r from-[#8B1538]/60 to-[#6B0F2D]/60 rounded-xl border border-[#FFD700]/20 hover:border-[#FFD700]/40 transition-all duration-300">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-full bg-[#FFD700]/20 flex items-center justify-center group-hover:scale-110 transition-transform duration-300">
-                        <Package className="w-6 h-6 text-[#FFD700]" />
-                      </div>
-                      <div>
-                        <p className="font-bold text-white">{order.item}</p>
-                        <p className="text-sm text-[#FFD700]/70">{order.customer}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      <span className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize ${getPriorityColor(order.priority)}`}>
-                        {order.priority}
-                      </span>
-                      <span className="text-sm font-medium text-[#FFD700]/90 min-w-[60px]">{order.dueDate}</span>
-                      <Button
-                        size="sm"
-                        className="bg-[#FFD700] hover:bg-[#FFA500] text-[#8B1538] font-bold shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-105"
-                      >
-                        Accept
-                      </Button>
-                    </div>
+                  <div>
+                    <p className="font-bold text-[#5A0A1F]">{order.selected_design_names ?? 'Custom Order'}</p>
+                    <p className="text-sm text-[#A31D45]">#{order.id.slice(0, 8).toUpperCase()}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-medium text-[#7D1432]">{STATUS_MAP[order.status] ?? order.status}</p>
+                    <p className="text-xs text-[#A31D45]/60">Rs. {order.final_amount.toLocaleString()}</p>
                   </div>
                 </motion.div>
               ))}
             </div>
           </div>
-        </motion.div>
+
+          {/* Quick Stats */}
+          <div className={cardClasses + " p-4 mx-1"}>
+            <h2 className="text-xl font-bold flex items-center justify-center gap-2 text-[#5A0A1F] mb-3">
+              <div className="w-5 h-5 text-[#D4A017]" />
+              Your Stats
+            </h2>
+            <div className="space-y-2">
+              <div className="p-3 rounded-xl bg-gradient-to-br from-[#D4A017]/90 to-[#D4A017]/30 border border-[#D4A017]/35">
+                <p className="text-xs text-white/80">Total Orders</p>
+                <p className="text-2xl font-bold text-white">{orderStats.total}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-gradient-to-br from-[#A31D45]/90 to-[#A31D45]/30 border border-[#A31D45]/35">
+                <p className="text-xs text-white/80">Completed</p>
+                <p className="text-2xl font-bold text-white">{orderStats.completed}</p>
+              </div>
+              <div className="p-3 rounded-xl bg-gradient-to-br from-[#6B0F2D]/90 to-[#6B0F2D]/30 border border-[#6B0F2D]/35">
+                <p className="text-xs text-white/80">In Progress</p>
+                <p className="text-2xl font-bold text-white">{orderStats.pending}</p>
+              </div>
+            </div>
+          </div>
+
+        </div>
       </div>
-    </>
+    </div>
   );
 };
 

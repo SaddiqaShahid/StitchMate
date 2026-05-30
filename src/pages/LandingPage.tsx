@@ -1,13 +1,58 @@
 import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ArrowRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Globe } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { hasChosenLanguage } from '@/contexts/LanguageContext';
+import { useTranslation } from '@/hooks/useTranslation';
+import { LanguageSelectModal } from '@/components/LanguageSelectModal';
+
+const LANGUAGE_MODAL_DELAY_MS = 900;
 
 const LandingPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const t = useTranslation();
+  const skipDelayRef = useRef(false);
+  const [languageModalOpen, setLanguageModalOpen] = useState(false);
+  const fromPath = (location.state as { from?: string } | null)?.from;
+
+  // Deep link /language-select → lands here with state to open the modal immediately
+  useEffect(() => {
+    const st = location.state as { openLanguageModal?: boolean } | null;
+    if (st?.openLanguageModal) {
+      skipDelayRef.current = true;
+      setLanguageModalOpen(true);
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.state, location.pathname, navigate]);
+
+  // First visit: show landing briefly, then language popup (stay on this page)
+  useEffect(() => {
+    if (hasChosenLanguage()) return;
+    if (skipDelayRef.current) return;
+    const timer = setTimeout(() => setLanguageModalOpen(true), LANGUAGE_MODAL_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const goGetStarted = () => {
+    if (hasChosenLanguage()) navigate('/signup');
+    else setLanguageModalOpen(true);
+  };
+
+  const handleLanguageConfirmed = () => {
+    if (fromPath) {
+      navigate(fromPath, { replace: true });
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#8B1538] relative overflow-hidden">
+      <LanguageSelectModal
+        open={languageModalOpen}
+        onOpenChange={setLanguageModalOpen}
+        onConfirmed={handleLanguageConfirmed}
+      />
       <div className="absolute inset-0 overflow-hidden">
         <svg className="absolute inset-0 w-full h-full" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice" viewBox="0 0 1920 1080">
           <defs>
@@ -219,9 +264,9 @@ const LandingPage = () => {
             initial={{ opacity: 0, x: -30 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8 }}
-            className="text-3xl font-bold tracking-wide text-white"
+            className="text-5xl font-bold tracking-wide text-white"
           >
-            StitchMate
+            {t('appName')}
           </motion.div>
 
           <motion.div
@@ -230,37 +275,39 @@ const LandingPage = () => {
             transition={{ duration: 0.8, delay: 0.2 }}
             className="hidden md:flex items-center gap-12 text-white"
           >
-            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">
-              Home
-            </a>
-            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">
-              Designs
-            </a>
-            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">
-              Tailors
-            </a>
-            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">
-              Virtual Try-On
-            </a>
-            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">
-              About
-            </a>
-            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">
-              Location
-            </a>
+            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">{t('home')}</a>
+            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">{t('tailors')}</a>
+            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">{t('designStudio')}</a>
+            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">{t('virtualTryOn')}</a>
+            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">{t('chatbotAssistant')}</a>
+            <a href="#" className="text-[15px] font-medium hover:text-[#D4A017] transition-colors tracking-wide">{t('about')}</a>
           </motion.div>
 
           <motion.div
             initial={{ opacity: 0, x: 30 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.8, delay: 0.3 }}
+            className="flex items-center gap-3"
           >
             <Button
-              onClick={() => navigate('/signin')}
+              onClick={() => setLanguageModalOpen(true)}
               variant="ghost"
-              className="text-white hover:bg-white/10 font-medium"
+              aria-label={t('changeLanguage')}
+              title={t('changeLanguage')}
+              className="
+                h-16 px-6 rounded-full border-[3px] border-[#FFF6D9]
+                bg-gradient-to-b from-[#FFFDF3] via-[#FFF3C4] to-[#FFE7A0]
+                text-[#6B4B00] font-extrabold text-lg tracking-wide
+                shadow-[0_12px_0_#D9BE73,0_18px_30px_rgba(255,231,160,0.55)]
+                hover:brightness-105 active:translate-y-[2px] active:shadow-[0_10px_0_#D9BE73,0_14px_22px_rgba(255,231,160,0.5)]
+                transition-all duration-150
+              "
             >
-              Sign In
+              <Globe className="h-8 w-8 mr-2.5 stroke-[2.5]" />
+              <span>Language</span>
+            </Button>
+            <Button onClick={() => navigate('/auth')} variant="ghost" className="text-white hover:bg-white/10 font-medium">
+              {t('signIn')}
             </Button>
           </motion.div>
         </div>
@@ -287,12 +334,17 @@ const LandingPage = () => {
                 transition={{ duration: 4, repeat: Infinity }}
               />
 
-              <div className="relative rounded-[2rem] overflow-hidden shadow-2xl">
-                <img
-                  src="https://images.pexels.com/photos/3755706/pexels-photo-3755706.jpeg?auto=compress&cs=tinysrgb&w=800"
-                  alt="Tailoring Excellence"
-                  className="w-full h-[600px] object-cover"
-                />
+              <div id="demo" className="relative rounded-[2rem] overflow-hidden shadow-2xl">
+              <video
+  src="/src/assets/we-make-suits.mp4"
+  autoPlay
+  loop
+  muted
+  playsInline
+  className="w-full h-[500px] md:h-[600px] lg:h-[700px] object-cover object-top"
+
+></video>
+
                 <div className="absolute inset-0 bg-gradient-to-tr from-[#8B1538]/40 to-transparent" />
               </div>
 
@@ -303,8 +355,8 @@ const LandingPage = () => {
                 transition={{ duration: 0.8, delay: 1.2 }}
               >
                 <div className="text-white">
-                  <div className="text-3xl font-bold">500+</div>
-                  <div className="text-sm opacity-90">Expert Tailors</div>
+                  <div className="text-3xl font-bold">100+</div>
+                  <div className="text-sm opacity-90">{t('expertTailors')}</div>
                 </div>
               </motion.div>
             </div>
@@ -316,15 +368,9 @@ const LandingPage = () => {
             transition={{ duration: 1, delay: 0.6 }}
             className="text-white space-y-8"
           >
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.8 }}
-            >
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.8 }}>
               <h1 className="text-7xl lg:text-8xl font-bold leading-tight mb-8 tracking-tight">
-                Tailoring,
-                <br />
-                Reimagined.
+                {t('landingHero')}
               </h1>
             </motion.div>
 
@@ -334,105 +380,187 @@ const LandingPage = () => {
               transition={{ duration: 0.8, delay: 1 }}
               className="text-[#D4A017] text-xl lg:text-2xl font-medium leading-relaxed max-w-xl"
             >
-              AI-powered custom stitching, virtual try-on, and expert tailors — all in one place.
+              {t('landingSubtitle')}
             </motion.p>
 
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 1.2 }}
-              className="pt-4"
-            >
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 1.2 }} className="pt-4">
               <Button
-                onClick={() => navigate('/signup')}
+                onClick={goGetStarted}
                 className="bg-white text-[#8B1538] hover:bg-[#D4A017] hover:text-white px-12 py-8 text-lg font-semibold rounded-full shadow-2xl transition-all duration-300 group"
               >
-                <span>Explore Designs</span>
+                <span>{t('getStarted')}</span>
                 <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
               </Button>
             </motion.div>
 
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.8, delay: 1.4 }}
-              className="pt-8 flex items-center gap-6"
-            >
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8, delay: 1.4 }} className="pt-8 flex items-center gap-6">
               <div className="h-[1px] w-16 bg-[#D4A017]/50" />
-              <p className="text-white/70 text-sm tracking-wider uppercase">Crafted with precision</p>
+              <p className="text-white/70 text-sm tracking-wider uppercase">{t('craftedWithPrecision')}</p>
             </motion.div>
           </motion.div>
         </div>
       </div>
 
-      <section className="relative z-10 max-w-[1800px] mx-auto px-12 py-32">
-        <div className="grid lg:grid-cols-3 gap-12">
-          {[
-            {
-              title: 'Custom Design',
-              description: 'Create unique patterns with AI assistance and expert guidance',
-            },
-            {
-              title: 'Master Craftsmanship',
-              description: 'Connect with verified tailors who bring your vision to life',
-            },
-            {
-              title: 'Virtual Try-On',
-              description: 'See your design before stitching with advanced 3D visualization',
-            },
-          ].map((feature, index) => (
-            <motion.div
-              key={index}
-              initial={{ opacity: 0, y: 30 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.8, delay: index * 0.2 }}
-              className="group"
-            >
-              <div className="bg-white/5 backdrop-blur-sm rounded-2xl p-8 border border-white/10 hover:border-[#D4A017]/50 transition-all duration-300 h-full">
-                <div className="w-12 h-1 bg-[#D4A017] mb-6" />
-                <h3 className="text-white text-2xl font-bold mb-4">{feature.title}</h3>
-                <p className="text-white/70 leading-relaxed">{feature.description}</p>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </section>
+   {/* ================= CENTER PNG IMAGE ================= */}
+<section className="relative z-10 flex flex-col items-center py-40 text-center">
 
-      <section className="relative z-10 max-w-[1800px] mx-auto px-12 py-32">
+{/* Glow */}
+<div className="absolute w-[600px] h-[600px] bg-[#D4A017]/20 blur-3xl rounded-full -z-10" />
+
+<motion.img
+  src="/src/assets/hero-model.png"
+  alt="Transform Your Style"
+  initial={{ opacity: 0, y: 60, scale: 0.9 }}
+  whileInView={{ opacity: 1, y: 0, scale: 1 }}
+  viewport={{ once: true }}
+  transition={{ duration: 1 }}
+  className="w-[420px] md:w-[520px] mb-16 drop-shadow-[0_40px_60px_rgba(0,0,0,0.35)]"
+/>
+
+{/* CONTENT */}
+<motion.div
+  initial={{ opacity: 0, y: 30 }}
+  whileInView={{ opacity: 1, y: 0 }}
+  viewport={{ once: true }}
+  transition={{ duration: 0.8 }}
+  className="max-w-3xl"
+>
+  <h2 className="text-5xl font-bold text-white mb-6">
+    {t('whereFabricMeetsIntelligence')}
+  </h2>
+
+  <p className="text-[#D4A017] text-xl mb-6">
+    {t('designVisualizeStitch')}
+  </p>
+
+  <p className="text-white/70 text-lg leading-relaxed">
+    {t('stitchmateTransformsTraditional')}
+  </p>
+</motion.div>
+</section>
+
+<section className="relative z-10 max-w-[1800px] mx-auto px-12 py-32">
+  {/* Hero */}
+  <motion.div
+    initial={{ opacity: 0, y: 30 }}
+    whileInView={{ opacity: 1, y: 0 }}
+    viewport={{ once: true }}
+    transition={{ duration: 0.8 }}
+    className="text-center mb-20"
+  >
+    <h2 className="text-6xl font-bold text-white mb-6">{t('aiPoweredStitchMateExperience')}</h2>
+    <p className="text-[#D4A017] text-xl">{t('seeYourFabricTransform')}</p>
+  </motion.div>
+
+  <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
+    {[
+      { number: '01', title: t('uploadAndPreviewYourFabric'), desc: t('uploadYourFabricAndGetLive') },
+      { number: '02', title: t('addAccessoriesAndDetails'), desc: t('lacesButtonsEmbroidery') },
+      { number: '03', title: t('chatbotAssistantForPersonalizedSuggestions'), desc: t('getAIRecommendations') },
+      { number: '04', title: t('virtualTryOnExperience'), desc: t('seeHowYourOutfitLooks') },
+    ].map((step, index) => (
+      <motion.div
+      key={index}
+      initial={{ opacity: 1, scale: 0.95 }}
+      animate={{
+        opacity: 1, // permanent visible
+        scale: 1,
+        y: [0, -10, 0], // vertical float
+        x: [0, 5, -5, 0], // slight horizontal float
+      }}
+      transition={{
+        duration: 4,
+        delay: index * 0.2,
+        repeat: Infinity,
+        repeatType: 'loop',
+        ease: 'easeInOut',
+      }}
+      className="relative bg-gradient-to-br from-[#5A0A1F] via-[#7D1432] to-[#A31D45] p-8 w-80 h-80 md:w-96 md:h-96 rounded-2xl shadow-lg flex flex-col justify-center"
+    >
+      
+        {/* Number */}
         <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.8 }}
-          className="text-center mb-20"
+          animate={{ y: [0, -8, 0] }}
+          transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+          className="text-[#D4A017]/40 text-8xl font-bold mb-4 flex items-center justify-center"
         >
-          <h2 className="text-6xl font-bold text-white mb-6">The Process</h2>
-          <p className="text-[#D4A017] text-xl">Four simple steps to perfection</p>
+          {step.number}
         </motion.div>
 
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
-          {[
-            { number: '01', title: 'Upload Fabric', desc: 'Share your materials and measurements' },
-            { number: '02', title: 'AI Design', desc: 'Get intelligent design recommendations' },
-            { number: '03', title: 'Match Tailor', desc: 'Connect with skilled craftspeople' },
-            { number: '04', title: 'Receive & Enjoy', desc: 'Track delivery and showcase your style' },
-          ].map((step, index) => (
-            <motion.div
-              key={index}
-              initial={{ opacity: 0, y: 30 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.8, delay: index * 0.15 }}
-              className="relative"
-            >
-              <div className="text-[#D4A017]/20 text-8xl font-bold mb-4">{step.number}</div>
-              <h3 className="text-white text-2xl font-bold mb-3">{step.title}</h3>
-              <p className="text-white/70">{step.desc}</p>
-            </motion.div>
-          ))}
-        </div>
-      </section>
+        <h3 className="text-white text-2xl font-bold mb-3 text-center">{step.title}</h3>
+        <p className="text-white/80 text-center">{step.desc}</p>
+      </motion.div>
+    ))}
+  </div>
+
+  {/* CTA */}
+  <div className="text-center mt-16">
+    <motion.button
+      initial={{ scale: 0.9, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ duration: 0.8, delay: 1.5, type: 'spring', stiffness: 120 }}
+      className="bg-[#D4A017] text-white font-bold py-6 px-12 rounded-2xl text-lg md:text-xl hover:shadow-2xl transition-all"
+
+    >
+     See Your Outfit Before It’s Stitched – Start Your AI Dress Preview!
+    </motion.button>
+  </div>
+</section>
+
+
+<section className="relative z-10 max-w-[1200px] mx-auto px-6 py-32 bg-[#1B0A0F]">
+  {/* Hero */}
+  <motion.div
+    initial={{ opacity: 0, y: 20 }}
+    whileInView={{ opacity: 1, y: 0 }}
+    viewport={{ once: true }}
+    transition={{ duration: 0.8 }}
+    className="text-center mb-20"
+  >
+    <h2 className="text-5xl md:text-6xl font-bold text-white mb-4">{t('tailoringExperience')}</h2>
+    <p className="text-[#FFC857] text-lg md:text-xl">{t('fromYourPostedDesign')}</p>
+  </motion.div>
+
+  <div className="flex flex-col items-center gap-12">
+    {[
+      { number: '01', title: t('confirmYourDesign'), desc: t('userHasSubmitted') },
+      { number: '02', title: t('tailorBidding'), desc: t('tailorsCanBid') },
+      { number: '03', title: t('tailoring'), desc: t('onceATailorIsSelected') },
+      { number: '04', title: t('logisticsDelivery'), desc: t('chooseHomeDelivery') },
+      { number: '05', title: t('enjoyYourCustomOutfit'), desc: t('receiveYourPerfectlyStitchedOutfit') },
+    ].map((step, index) => (
+      <motion.div
+        key={index}
+        initial={{ opacity: 1, y: 30, rotate: 0 }}
+        whileInView={{
+          opacity: 1,
+          y: [0, -6, 0], // gentle floating
+          rotate: [0, index % 2 === 0 ? 2 : -2, 0], // slight tilt
+        }}
+        transition={{
+          duration: 4,
+          delay: index * 0.2,
+          repeat: Infinity,
+          repeatType: 'loop',
+          ease: 'easeInOut',
+        }}
+        className="w-full md:w-2/3 bg-gradient-to-r from-[#6B1A2D] via-[#8C1F3C] to-[#B52A50] p-8 rounded-2xl shadow-2xl relative overflow-hidden cursor-pointer hover:scale-105 transform transition-all"
+      >
+       {/* Glow pulse behind the card */} <motion.div className="absolute inset-0 rounded-2xl pointer-events-none" animate={{ boxShadow: [ "0 0 12px #FFC857", "0 0 22px #FFB347", "0 0 12px #FFC857" ], }} transition={{ repeat: Infinity, duration: 2.5, ease: "easeInOut" }} /> {/* Card Content */} <div className="text-[#FFC857]/40 text-6xl font-bold mb-4 flex items-center justify-center relative z-10"> {step.number} </div> <h3 className="text-white text-2xl md:text-3xl font-bold mb-3 text-center relative z-10">{step.title}</h3> <p className="text-white/80 text-center text-sm md:text-lg relative z-10">{step.desc}</p> </motion.div> ))} </div> {/* Footer line */} <motion.div initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.8, delay: 1.8 }} className="mt-16 text-center text-[#FFC857] font-semibold text-lg md:text-xl" > {t('aiSkilledTailoring')} </motion.div>
+
+  {/* CTA */}
+  <div className="text-center mt-8">
+    <motion.button
+      initial={{ scale: 0.9, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ duration: 0.8, delay: 2, type: 'spring', stiffness: 120 }}
+      className="bg-[#FFC857] text-[#1B0A0F] font-bold py-4 px-10 rounded-xl hover:shadow-2xl transition-all text-lg md:text-xl"
+    >
+      {t('placeYourTailoringOrderNow')}
+    </motion.button>
+  </div>
+</section>
+
 
       <section className="relative z-10 max-w-[1400px] mx-auto px-12 py-32">
         <motion.div
@@ -456,24 +584,24 @@ const LandingPage = () => {
 
           <div className="relative z-10">
             <h2 className="text-5xl lg:text-6xl font-bold text-white mb-6">
-              Ready to Transform Your Style?
+              {t('readyToTransformYourStyle')}
             </h2>
             <p className="text-white/90 text-xl mb-10 max-w-2xl mx-auto">
-              Join thousands of satisfied customers creating their dream outfits
+              {t('joinThousandsOfSatisfiedCustomers')}
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
               <Button
-                onClick={() => navigate('/signup')}
+                onClick={goGetStarted}
                 className="bg-white text-[#8B1538] hover:bg-[#8B1538] hover:text-white border-2 border-white px-12 py-8 text-lg font-semibold rounded-full shadow-xl transition-all duration-300"
               >
-                Get Started Now
+                {t('getStartedNow')}
               </Button>
               <Button
-                onClick={() => navigate('/tailor/apply')}
+                onClick={() => navigate('/tailor-intro')}
                 variant="outline"
-                className="border-2 border-white text-white hover:bg-white hover:text-[#8B1538] px-12 py-8 text-lg font-semibold rounded-full transition-all duration-300"
+                className="bg-white text-[#8B1538] hover:bg-[#8B1538] hover:text-white border-2 border-white px-12 py-8 text-lg font-semibold rounded-full shadow-xl transition-all duration-300"
               >
-                Join as Tailor
+                {t('signInAsTailor')}
               </Button>
             </div>
           </div>
@@ -484,23 +612,21 @@ const LandingPage = () => {
         <div className="max-w-[1800px] mx-auto">
           <div className="grid md:grid-cols-4 gap-12 mb-12">
             <div>
-              <div className="text-2xl font-bold text-white mb-4">StitchMate</div>
-              <p className="text-white/60">Crafting excellence, one stitch at a time</p>
+              <div className="text-2xl font-bold text-white mb-4">{t('appName')}</div>
+              <p className="text-white/60">{t('craftingExcellence')}</p>
             </div>
 
             {[
-              { title: 'Platform', links: ['How it Works', 'For Customers', 'For Tailors', 'Pricing'] },
-              { title: 'Company', links: ['About Us', 'Careers', 'Blog', 'Contact'] },
-              { title: 'Legal', links: ['Privacy', 'Terms', 'Cookies', 'Refunds'] },
+              { title: t('platform'), links: [t('howItWorks'), t('forCustomers'), t('forTailors'), t('pricing')] },
+              { title: t('company'), links: [t('aboutUs'), t('careers'), t('blog'), t('contact')] },
+              { title: t('legal'), links: [t('privacy'), t('terms'), t('cookies'), t('refunds')] },
             ].map((section, i) => (
               <div key={i}>
                 <h4 className="font-bold text-[#D4A017] mb-4">{section.title}</h4>
                 <ul className="space-y-2">
                   {section.links.map((link, j) => (
                     <li key={j}>
-                      <a href="#" className="text-white/60 hover:text-[#D4A017] transition-colors">
-                        {link}
-                      </a>
+                      <a href="#" className="text-white/60 hover:text-[#D4A017] transition-colors">{link}</a>
                     </li>
                   ))}
                 </ul>
@@ -509,7 +635,7 @@ const LandingPage = () => {
           </div>
 
           <div className="border-t border-white/10 pt-8 text-center text-white/60">
-            <p>© 2024 StitchMate. All rights reserved.</p>
+            <p>{t('allRightsReserved')}</p>
           </div>
         </div>
       </footer>
